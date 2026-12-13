@@ -3,13 +3,13 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
-    <application android:allowBackup="false" android:label="Boaty" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">
-        <activity android:name=".Main" android:exported="true">
+    <application android:allowBackup="false" android:label="Boaty PUT" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="true">
+        <activity android:name="org.signalk.voice.Main" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <service android:name=".Listener" android:exported="false" android:foregroundServiceType="microphone"/>
+        <service android:name="org.signalk.voice.Listener" android:exported="false" android:foregroundServiceType="microphone"/>
     </application>
 </manifest>

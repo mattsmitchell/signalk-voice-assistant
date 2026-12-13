@@ -53,11 +53,21 @@ public class Main extends Activity {
         String phrase = wake.getText().toString().trim();
         String endpoint = url.getText().toString().trim();
         if (phrase.isEmpty()) { wake.setError("Enter a wake phrase"); return; }
-        if (!endpoint.isEmpty() && !endpoint.matches("https?://[^ ]+")) {
+        try { if (!endpoint.isEmpty()) endpoint=SignalK.origin(endpoint); } catch(Exception e) {
             url.setError("Use a full HTTP or HTTPS address"); return;
         }
-        prefs.edit().putString("wake",phrase).putString("url",endpoint).apply();
+        prefs.edit().putString("wake",phrase).putString("server",endpoint).apply();
         startForegroundService(new Intent(this,Listener.class).setAction(action));
+    }
+    static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
+    void connect(String action) {
+        String host=url.getText().toString().trim();
+        if(action!=null) {
+            try { SignalK.origin(host); } catch(Exception e) { url.setError("Use server origin only"); return; }
+            prefs.edit().putString("server",host).apply();
+        }
+        Listener.note("Signal K • working…");
+        pairing.execute(()->Listener.note(new SignalK(prefs).run(host,action)));
     }
     public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -69,7 +79,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.1.0",18);
+        label("BOATY    /    OFFLINE VOICE     0.1.1",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -79,9 +89,16 @@ public class Main extends Activity {
         button(row,"Talk once",()->listen("talk"));
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
         label("Wake phrase  •  Match the words shown in the transcript",15);
-        wake = field("Wake phrase",prefs.getString("wake","hey boaty"));
-        label("Optional Node-RED test URL  •  Leave blank for local only",15);
-        url = field("https://…",prefs.getString("url",""));
+        wake = field("Wake phrase",prefs.getString("wake","okay sugar shack"));
+        label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
+        url = field("https://…",prefs.getString("server","http://10.10.10.124"));
+        LinearLayout controls=new LinearLayout(this);
+        panel.addView(controls);
+        button(controls,"Request / Check",()->connect(""));
+        button(controls,"Probe",()->connect("probe"));
+        button(controls,"Forget",()->new AlertDialog.Builder(this).setMessage("Forget local access and stop listening?")
+            .setPositiveButton("Forget",(dialog,id)->{stopService(new Intent(this,Listener.class));connect(null);})
+            .setNegativeButton("Cancel",null).show());
         history = label("",19);
         if (checkSelfPermission(RECORD_AUDIO)!=0) requestPermissions(new String[]{RECORD_AUDIO},1);
     }

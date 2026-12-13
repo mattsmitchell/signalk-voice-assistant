@@ -33,7 +33,7 @@ public class Listener extends Service {
             .build());
         SharedPreferences prefs = getSharedPreferences("voice",0);
         phrase = prefs.getString("wake","hey boaty");
-        endpoint = prefs.getString("url","");
+        endpoint = prefs.getString("server","");
         manualUntil = "talk".equals(i.getAction()) ? SystemClock.elapsedRealtime()+15000 : 0;
         if (!running) {
             running = true;
@@ -99,7 +99,7 @@ public class Listener extends Service {
                     if (command.isEmpty()) { follow=now+6000; note("Wake phrase heard"); continue; }
                     note("Command   "+command);
                     String url=endpoint;
-                    if (running && !url.isEmpty()) network.execute(()->post(url,command));
+                    if (running && !url.isEmpty()) network.execute(()->note(new SignalK(getSharedPreferences("voice",0)).run(url,command)));
                 }
             }
         } catch (Exception | LinkageError e) {
@@ -107,22 +107,5 @@ public class Listener extends Service {
         } finally {
             if (mic!=null) mic.release();
         }
-    }
-    void post(String url,String command) {
-        HttpURLConnection c=null;
-        try {
-            c=(HttpURLConnection)new URL(url).openConnection();
-            c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(3000);
-            c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setRequestProperty("Content-Type","application/json");
-            try(OutputStream out=c.getOutputStream()) {
-                out.write(new JSONObject().put("text",command).toString().getBytes("UTF-8"));
-            }
-            note("Node-RED   HTTP "+c.getResponseCode());
-        } catch(Exception e) { note("Delivery failed   "+e.getClass().getSimpleName()); }
-        finally { if(c!=null) c.disconnect(); }
     }
 }
