@@ -13,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONObject;
 
 final class SignalK {
-    static final String PATH="/signalk/v1/api/vessels/self/commands/voiceAssistant/command";
+    static final String PATH="/signalk/v1/api/vessels/self/voice/command";
     static final String KEY="boaty.device";
     private final SharedPreferences prefs;
 
@@ -73,7 +73,19 @@ final class SignalK {
                 try(OutputStream out=h.getOutputStream()){out.write(bytes);}
             }
             int code=h.getResponseCode();
-            if(code<200||code>=300) return new JSONObject().put("failure",code);
+            if(code<200||code>=300) {
+                JSONObject error = new JSONObject().put("failure",code);
+                try(InputStream in=h.getErrorStream()){
+                    if(in!=null) {
+                        byte[] buf=new byte[4096];
+                        int count=0,n;
+                        while(count<buf.length && (n=in.read(buf,count,buf.length-count))>0) count+=n;
+                        String reason=new JSONObject(new String(buf,0,count,"UTF-8")).optString("message","");
+                        error.put("message",reason.substring(0,Math.min(240,reason.length())));
+                    }
+                } catch(Exception ignored) {}
+                return error;
+            }
             ByteArrayOutputStream data=new ByteArrayOutputStream();
             try(InputStream in=h.getInputStream()){
                 byte[] b=new byte[2048];
@@ -87,9 +99,13 @@ final class SignalK {
     }
 
     String run(String host,String command) {
+        return run(host,command,java.time.Instant.now().toString());
+    }
+
+    String run(String host,String command,String issued) {
         try {
             if(command==null) {
-                prefs.edit().remove("secret").remove("pending").remove("paired").commit();
+                prefs.edit().remove("voiceDevice").remove("secret").remove("pending").remove("paired").commit();
                 return "Forgot local access. Revoke old device in Signal K.";
             }
             host=origin(host);
@@ -105,7 +121,7 @@ final class SignalK {
                     if(response.has("failure")) return "Request HTTP "+response.getInt("failure");
                     href=response.getString("href");
                     if(!href.matches("/signalk/v1/(access/)?requests/[a-zA-Z0-9-]+")) return "Unexpected approval path";
-                    prefs.edit().putString("paired",host).putString("pending",href).commit();
+                    prefs.edit().putString("paired",host).putString("voiceDevice",id).putString("pending",href).commit();
                     return "Approve Boaty Android "+id.substring(0,6)+" in Signal K, then tap Check";
                 }
                 JSONObject reply=call(host+href,"GET",null,null);
@@ -119,9 +135,23 @@ final class SignalK {
                 return "Paired • tap Probe";
             }
             if(!prefs.contains("secret")) return "Local only • request access first";
-            JSONObject result=call(host+PATH,"PUT",new JSONObject().put("value",command),token(host));
-            if(result.has("failure")) return "PUT HTTP "+result.getInt("failure");
-            return "PUT "+result.optString("state","unknown")+" "+result.optInt("statusCode",0)+" • check Node-RED Debug";
+            String device=prefs.getString("voiceDevice",null);
+            if(device==null){
+                device="boaty-"+UUID.randomUUID();
+                if(!prefs.edit().putString("voiceDevice",device).commit()) return "Cannot save device ID";
+            }
+            JSONObject value=new JSONObject().put("id",UUID.randomUUID().toString())
+                .put("text",command).put("deviceId",device).put("issuedAt",issued);
+            String auth=token(host);
+            JSONObject result=call(host+PATH,"PUT",new JSONObject().put("value",value),auth);
+            String request=result.optString("requestId","");
+            for(int i=0;i<10 && "PENDING".equals(result.optString("state"));i++){
+                if(!request.matches("[a-zA-Z0-9-]+")) break;
+                Thread.sleep(650);
+                result=call(host+"/signalk/v1/requests/"+request,"GET",null,auth);
+            }
+            int code=result.optInt("failure",result.optInt("statusCode",0));
+            return "Response   "+code+" "+result.optString("state","")+" "+result.optString("message","");
         } catch(Exception e) { return "Signal K • "+e.getClass().getSimpleName(); }
     }
 }

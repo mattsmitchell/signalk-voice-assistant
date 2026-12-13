@@ -4,6 +4,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GateTest {
+    @Test public void alternatives() {
+        Gate gate = new Gate();
+        String names="okay sugar, okay sugar shack, hey sugar shack";
+        assertEquals("turn on salon lights", gate.accept(names,"okay sugar shack turn on salon lights",1,false));
+        assertNull(gate.accept(names,"skip",2,false));
+        assertEquals("", gate.accept(names,"hey sugar shack",3,false));
+        assertEquals("pause", gate.accept(names,"pause",4000,false));
+        assertNull(gate.accept(names,"pause",4010,false));
+    }
     @Test public void music() {
         Gate gate = new Gate();
         assertNull(gate.accept("hey boaty","hey boatyard skip",1,false));

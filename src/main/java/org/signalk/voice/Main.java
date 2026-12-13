@@ -79,7 +79,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.1.1",18);
+        label("BOATY    /    OFFLINE VOICE     0.2.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -88,7 +88,7 @@ public class Main extends Activity {
         button(row,"Listen / save",()->listen("start"));
         button(row,"Talk once",()->listen("talk"));
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
-        label("Wake phrase  •  Match the words shown in the transcript",15);
+        label("Wake phrases  •  Separate alternatives with commas",15);
         wake = field("Wake phrase",prefs.getString("wake","okay sugar shack"));
         label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
         url = field("https://…",prefs.getString("server","http://10.10.10.124"));

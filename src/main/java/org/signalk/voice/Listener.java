@@ -93,13 +93,15 @@ public class Listener extends Service {
                     String words=new JSONObject(rec.getResult()).optString("text","").trim();
                     if (words.isEmpty()) continue;
                     String command=gate.accept(phrase,words,now,now<manualUntil);
-                    if (command==null) { note("Heard   "+words); continue; }
+                    note("Heard   "+words);
+                    if (command==null) continue;
                     manualUntil=0;
                     follow=0;
                     if (command.isEmpty()) { follow=now+6000; note("Wake phrase heard"); continue; }
                     note("Command   "+command);
                     String url=endpoint;
-                    if (running && !url.isEmpty()) network.execute(()->note(new SignalK(getSharedPreferences("voice",0)).run(url,command)));
+                    String issued=java.time.Instant.now().toString();
+                    if (running && !url.isEmpty()) network.execute(()->note(new SignalK(getSharedPreferences("voice",0)).run(url,command,issued)));
                 }
             }
         } catch (Exception | LinkageError e) {

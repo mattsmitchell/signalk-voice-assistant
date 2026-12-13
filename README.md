@@ -1,6 +1,6 @@
 # Signal K Voice Assistant
 
-Boaty 0.1.1 is an Android ARM64 listening experiment. Vosk runs continuously on the tablet. It compares the final English transcript with a configurable prefix. This costs more power than a dedicated wake detector. No cloud transcription, audio uploads or recordings. Recent speech including unrelated conversations appears in memory on screen until process exit.
+Boaty 0.2.0 is an Android ARM64 listening experiment. Vosk runs continuously on the tablet. It compares the final English transcript with a configurable prefix. This costs more power than a dedicated wake detector. No cloud transcription, audio uploads or recordings. Recent speech including unrelated conversations appears in memory on screen until process exit.
 
 ## Install and test
 
@@ -11,11 +11,10 @@ Open Actions → Android → latest successful run → Artifacts. Extract the ZI
 3. Say only the wake phrase. When Speak now appears, finish a short question within six seconds. Talk once bypasses the prefix for one utterance within 15 seconds while leaving normal listening enabled.
 4. Test from across the room and with music. Lock the screen and try again, then check history. Tap Stop to release the mic. Restart listening manually after reboot.
 
-## Signal K PUT test
+## Signal K voice commands
 
-This ARM64 test package installs as Boaty PUT alongside the old app. Stop the old listener first. The default wake phrase is “okay sugar shack”. Use a server origin only, without a path. For offline tests clear the address and tap Listen / save.
+The upgrade APK keeps the original package ID. In-place upgrades require the same signing key. Hosted debug builds can have different keys. Keep your working app and use the trial APK alongside it if necessary. Stop the other listener. Trial requires its own pairing. Keep the same signing key for later updates. Never commit a keystore to the repository.
 
-1. On a trusted network enter the server origin. Prefer HTTPS. HTTP exposes the device token and speech transcripts in transit.
-2. Tap Request / Check once. Approve the matching Boaty Android device with read/write access under Signal K Security → Access Requests. This grants general device write access. Tap Request / Check again to retrieve the grant. The token is encrypted locally with Android Keystore and bound to the server origin. Forget clears local access. Revoke the device on Signal K separately.
-3. Deploy a Signal K PUT handler for commands.voiceAssistant.command in embedded Node-RED. Probe sends {"value":"probe"} to /signalk/v1/api/vessels/self/commands/voiceAssistant/command. Verify receipt in Node-RED Debug. COMPLETED indicates handler receipt only.
-4. Tap Listen / save. Arm the Boaty PUT test flow for one command and try “okay sugar shack skip this song”. Any permitted writer can submit while armed. Keep the test flow disarmed outside tests. No automatic command retries. This version replaces the earlier HTTP POST transport.
+On a trusted boat network, set the server origin and tap Request / Check. Approve the device for read/write in Signal K and check again. HTTP exposes tokens and speech in transit. The token is held using Android Keystore. An existing paired installation keeps its grant and gets a persistent local history label if it lacks the original client ID.
+
+Enable Signal K Voice Commands, tap Probe, and expect Probe received. Enter comma-separated wake phrases, then Listen / save. Say a command in one breath or pause for the six-second follow-up window. History shows Heard, Command and Response. All commands use voice.command with a transaction UUID, reported device ID, text and UTC timestamp. Keep clocks synchronized. Pending results use GET polling only. Never repeat a PUT automatically. A timeout can mean the action already happened.
