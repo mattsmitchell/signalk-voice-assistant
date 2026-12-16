@@ -19,7 +19,7 @@ public class Main extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     final Runnable refresh = new Runnable() {
         public void run() {
-            state.setText(Listener.status);
+            state.setText(Listener.status+"\n"+Listener.diagnostics);
             history.setText(Listener.logText);
             level.setProgress(Listener.peak);
             ui.postDelayed(this,150);
@@ -67,7 +67,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.4.1",18);
+        label("BOATY    /    MARINE TEST     0.4.2",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -99,6 +99,11 @@ public class Main extends Activity {
                 Listener.note("Pair this server first"); return;
             }
             startForegroundService(new Intent(this,Listener.class).putExtra("live",live.isChecked()).putExtra("host",host).putExtra("record",record.isChecked()));
+        });
+        button(row,"4s mic test",()->{
+            if(checkSelfPermission(RECORD_AUDIO)!=0) { requestPermissions(new String[]{RECORD_AUDIO},1); return; }
+            stopService(new Intent(this,Listener.class));
+            startForegroundService(new Intent(this,Listener.class).putExtra("sampleOnly",true).putExtra("record",record.isChecked()));
         });
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
         label("Live uses Marine only. Say wake phrase and command together or within six seconds. Stop before exporting.",15);

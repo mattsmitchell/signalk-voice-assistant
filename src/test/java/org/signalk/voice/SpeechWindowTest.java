@@ -21,9 +21,15 @@ public class SpeechWindowTest {
         assertEquals(18*1600,feed(0).length);
         assertNull(feed(0));
     }
+    @Test public void continuousBackgroundThenQuietWake() {
+        for(int i=0;i<200;i++) assertNull(feed(180));
+        for(int i=0;i<4;i++) assertNull(feed(350));
+        for(int i=0;i<6;i++) assertNull(feed(180));
+        assertNotNull(feed(180));
+    }
     @Test public void longSoundIsDiscardedUntilQuiet() {
         for(int i=0;i<200;i++) assertNull(feed(800));
-        for(int i=0;i<7;i++) assertNull(feed(0));
+        for(int i=0;i<10;i++) assertNull(feed(0));
         assertNull(feed(800));
         assertNull(feed(800));
         for(int i=0;i<6;i++) assertNull(feed(0));

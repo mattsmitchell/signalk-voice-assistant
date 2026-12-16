@@ -17,6 +17,7 @@ public class Listener extends Service {
     final ExecutorService network = Executors.newSingleThreadExecutor();
     static volatile boolean sending;
     volatile boolean running, live;
+    static volatile String diagnostics=""; boolean sampleOnly;
     int engine=-1;
     boolean shortContext, recordSamples;
     volatile int generation;
@@ -31,7 +32,8 @@ public class Listener extends Service {
     }
     public int onStartCommand(Intent i,int flags,int id) {
         if(running) return START_NOT_STICKY;
-        live=i.getBooleanExtra("live",false);
+        sampleOnly=i.getBooleanExtra("sampleOnly",false);
+        live=!sampleOnly && i.getBooleanExtra("live",false);
         endpoint=i.getStringExtra("host");
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("mic","Microphone",NotificationManager.IMPORTANCE_LOW));
@@ -88,7 +90,8 @@ public class Listener extends Service {
                 mic.startRecording();
                 SpeechWindow window=new SpeechWindow();
                 short[] frame=new short[1600];
-                int sequence=0;
+                int sequence=0,offset=0;
+                short[] sample=new short[64000];
                 while(running) {
                     status=live?(SystemClock.elapsedRealtime()<follow?"LIVE • Speak now":"LIVE • Listening for wake phrase"):recordSamples?"Listening • recording":"Listening • preview";
                     int n=mic.read(frame,0,frame.length,AudioRecord.READ_BLOCKING);
@@ -97,7 +100,17 @@ public class Listener extends Service {
                     int max=0;
                     for(short v:frame) max=Math.max(max,Math.abs((int)v));
                     peak=Math.min(100,max/80);
-                    short[] clip=window.accept(frame);
+                    short[] clip;
+                    if(sampleOnly) {
+                        System.arraycopy(frame,0,sample,offset,n);
+                        offset+=n;
+                        diagnostics="Mic test • "+offset/1600+" / 40";
+                        if(offset<sample.length) continue;
+                        clip=sample;
+                    } else {
+                        clip=window.accept(frame);
+                        diagnostics=window.info()+" • clips "+(sequence+(clip==null?0:1));
+                    }
                     if(clip==null) continue;
                     status=live?"LIVE • Marine":"Comparing three vocabularies";
                     long end=SystemClock.elapsedRealtime(), start=System.currentTimeMillis()-clip.length/16;
@@ -145,9 +158,10 @@ public class Listener extends Service {
                         }
                     }
                     if(recordSamples) {
-                        try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end); }
+                        try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end); note("WAV saved"); }
                         catch(Exception ex) { recordSamples=false; note("Recording stopped • "+ex.getMessage()); }
                     }
+                    if(sampleOnly) { stopSelf(); break; }
                 }
             }
         } catch(Exception | LinkageError ex) {
