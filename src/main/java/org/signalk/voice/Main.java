@@ -58,6 +58,9 @@ public class Main extends Activity {
         try { if (!endpoint.isEmpty()) endpoint=SignalK.origin(endpoint); } catch(Exception e) {
             url.setError("Use a full HTTP or HTTPS address"); return;
         }
+        if(live.isChecked() && (!prefs.contains("secret") || !endpoint.equals(prefs.getString("paired","")))) {
+            url.setError("Pair with this server first or turn off live commands"); return;
+        }
         prefs.edit().putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
         startForegroundService(new Intent(this,Listener.class).setAction(action).putExtra("live",live.isChecked()));
     }
@@ -94,6 +97,7 @@ public class Main extends Activity {
         live=new CheckBox(this);
         live.setText("Send live commands on Listen / Talk");
         live.setSaveEnabled(false);
+        live.setChecked(Listener.sending);
         live.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
         panel.addView(live);
         LinearLayout row = new LinearLayout(this);

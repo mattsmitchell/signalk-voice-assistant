@@ -15,10 +15,11 @@ public class Listener extends Service {
     static volatile int peak;
     static final ExecutorService audio = Executors.newSingleThreadExecutor();
     final ExecutorService network = Executors.newSingleThreadExecutor();
+    static volatile boolean sending;
     volatile boolean running, live;
     int engine=-1;
     volatile int generation;
-    final Gate gate=new Gate();
+    volatile Gate gate=new Gate();
     volatile long follow;
     volatile long manualUntil;
     volatile String phrase, endpoint;
@@ -39,8 +40,10 @@ public class Listener extends Service {
         int choice=prefs.getInt("engine",0);
         if(running && engine!=choice) { note("Stop first to switch engines"); return START_NOT_STICKY; }
         engine=choice;
+        gate=new Gate();
+        follow=0;
         generation++;
-        live=i.getBooleanExtra("live",false);
+        sending=live=i.getBooleanExtra("live",false);
         phrase = prefs.getString("wake","hey boaty");
         endpoint = prefs.getString("server","");
         manualUntil = "talk".equals(i.getAction()) ? SystemClock.elapsedRealtime()+15000 : 0;
@@ -51,7 +54,7 @@ public class Listener extends Service {
         return START_NOT_STICKY;
     }
     public void onDestroy() {
-        running = false;
+        running = sending = false;
         network.shutdownNow();
         status = "Stopped";
         peak = 0;
@@ -97,7 +100,7 @@ public class Listener extends Service {
                     for(int j=0;j<n;j++) max=Math.max(max,Math.abs((int)buf[j]));
                     peak=Math.min(100,max/80);
                     long now=SystemClock.elapsedRealtime();
-                    status = now<Math.max(follow,manualUntil) ? "Speak now" : "Listening for "+phrase;
+                    status = "Vosk"+(live?" • live":" • preview")+(now<Math.max(follow,manualUntil) ? " • speak now" : " • listening");
                     if (!rec.acceptWaveForm(buf,n)) continue;
                     String words=new JSONObject(rec.getResult()).optString("text","").trim();
                     if (words.isEmpty()) continue;
@@ -113,15 +116,16 @@ public class Listener extends Service {
 
     void heard(String words,long now,int session,long ms) {
         if(!running || generation!=session || words.isEmpty()) return;
-        note("Heard ("+ms+" ms)   "+words);
+        note((engine==2?"Vosk":"Whisper "+ms+" ms")+" • Heard   "+words);
         String cleaned=words.replaceAll("[.,!?;:…—]+"," ").trim();
-        if(cleaned.isEmpty() || ms>12000) return;
+        if(cleaned.isEmpty()) return;
+        if(ms>12000) { note("Too slow • ignored"); return; }
         String command=gate.accept(phrase,cleaned,now,now<manualUntil);
         if(command==null) return;
         manualUntil=follow=0;
         if(command.isEmpty()) { follow=now+6000; note("Wake phrase heard"); return; }
         String url=endpoint;
-        boolean send=live && !url.isEmpty();
+        boolean send=live && !url.isEmpty() && getSharedPreferences("voice",0).contains("secret");
         note((send?"Command   ":"Preview   ")+command);
         if(!send) return;
         String issued=java.time.Instant.now().minusMillis(ms).toString();
