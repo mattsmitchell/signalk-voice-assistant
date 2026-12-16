@@ -48,6 +48,15 @@ public class Main extends Activity {
         row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
     }
     static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
+    void connect(String action) {
+        String host=url.getText().toString().trim();
+        if(action!=null) {
+            try { SignalK.origin(host); } catch(Exception e) { url.setError("Use server origin only"); return; }
+            prefs.edit().putString("server",host).apply();
+        }
+        Listener.note("Signal K • working…");
+        pairing.execute(()->Listener.note(new SignalK(prefs).run(host,action)));
+    }
     public void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("voice",0);
@@ -58,24 +67,41 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.4.0",18);
+        label("BOATY    /    MARINE TEST     0.4.1",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
-        label("Offline comparison • no Signal K commands",16);
+        live=new CheckBox(this);
+        live.setText("Live Marine commands • can operate equipment");
+        live.setOnCheckedChangeListener((v,c)->stopService(new Intent(this,Listener.class)));
+        panel.addView(live);
+        label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
+        url = field("https://…",prefs.getString("server","http://10.10.10.124"));
+        LinearLayout controls=new LinearLayout(this);
+        panel.addView(controls);
+        button(controls,"Request / Check",()->connect(""));
+        button(controls,"Probe",()->connect("probe"));
+        button(controls,"Forget",()->new AlertDialog.Builder(this).setMessage("Forget local access and stop listening?")
+            .setPositiveButton("Forget",(dialog,id)->{stopService(new Intent(this,Listener.class));connect(null);})
+            .setNegativeButton("Cancel",null).show());
+
         label("Hey, Okay or Hello + Bosun, Boatswain or Sugar Shack",15);
         record=new CheckBox(this);
-        record.setText("Save WAV + three transcripts locally (100 clips max)");
+        record.setText("Save WAV + results locally (100 clips max)");
         record.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
         panel.addView(record);
         LinearLayout row=new LinearLayout(this);
         panel.addView(row);
         button(row,"Listen",()->{
             if(checkSelfPermission(RECORD_AUDIO)!=0) { requestPermissions(new String[]{RECORD_AUDIO},1); return; }
-            startForegroundService(new Intent(this,Listener.class).putExtra("record",record.isChecked()));
+            String host=url.getText().toString().trim();
+            if(live.isChecked() && (!prefs.contains("secret") || !host.equals(prefs.getString("paired","")))){
+                Listener.note("Pair this server first"); return;
+            }
+            startForegroundService(new Intent(this,Listener.class).putExtra("live",live.isChecked()).putExtra("host",host).putExtra("record",record.isChecked()));
         });
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
-        label("Say one phrase, then wait for all three results. Stop before exporting.",15);
+        label("Live uses Marine only. Say wake phrase and command together or within six seconds. Stop before exporting.",15);
         LinearLayout exports=new LinearLayout(this);
         panel.addView(exports);
         button(exports,"Export ZIP",()->{

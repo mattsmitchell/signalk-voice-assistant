@@ -1,5 +1,3 @@
-# Boaty Marine 0.4.0
+# Boaty Marine 0.4.1
 
-Offline ARM64 vocabulary experiment. Stop other microphone listeners. Select optional recording, tap Listen and speak one phrase at a time. Wait for three results per clip. All use one Vosk English model with the same audio. Timings are sequential decoding times, excluding endpoint detection. Wake tests the prefix only. Marine adds fixed command phrases. Unknown words can still be forced into unwanted matches. No network permission or live commands.
-
-Stop and export ZIP to save private WAVs and matching JSON results. Clear samples to delete local copies. Test with background conversations as well as commands. Build with the Android workflow.
+Stop other listeners. Preview compares three Vosk grammars. Live runs Marine only with fixed vocabulary. Request access on a trusted LAN, approve read/write in Signal K, Check, then Probe. HTTP carries unencrypted credentials. Enable live and tap Listen. Use Hey Bosun or Okay Sugar Shack followed by the command in the same utterance or a second clip completed within six seconds. Stop before changing settings. Restricted recognition can mishear ordinary speech. Limit server grants during testing. WAV export stays local.

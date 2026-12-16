@@ -30,11 +30,14 @@ public class Listener extends Service {
         logText = s.substring(0,Math.min(5000,s.length()));
     }
     public int onStartCommand(Intent i,int flags,int id) {
+        if(running) return START_NOT_STICKY;
+        live=i.getBooleanExtra("live",false);
+        endpoint=i.getStringExtra("host");
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("mic","Microphone",NotificationManager.IMPORTANCE_LOW));
         startForeground(1,new Notification.Builder(this,"mic")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Boaty Marine • offline preview")
+            .setContentTitle(live?"Boaty Marine • LIVE":"Boaty Marine • preview")
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE))
             .build());
         if(!running) {
@@ -87,7 +90,7 @@ public class Listener extends Service {
                 short[] frame=new short[1600];
                 int sequence=0;
                 while(running) {
-                    status=recordSamples?"Listening • recording":"Listening • preview";
+                    status=live?(SystemClock.elapsedRealtime()<follow?"LIVE • Speak now":"LIVE • Listening for wake phrase"):recordSamples?"Listening • recording":"Listening • preview";
                     int n=mic.read(frame,0,frame.length,AudioRecord.READ_BLOCKING);
                     if(!running) break;
                     if(n!=frame.length) throw new IOException("Audio read "+n);
@@ -96,14 +99,14 @@ public class Listener extends Service {
                     peak=Math.min(100,max/80);
                     short[] clip=window.accept(frame);
                     if(clip==null) continue;
-                    status="Comparing three vocabularies";
+                    status=live?"LIVE • Marine":"Comparing three vocabularies";
                     long end=SystemClock.elapsedRealtime(), start=System.currentTimeMillis()-clip.length/16;
                     Recognizer[] engines={standard,wake,marine};
                     String[] names={"Vosk Standard","Vosk Wake","Vosk Marine"};
                     org.json.JSONArray results=new org.json.JSONArray();
                     StringBuilder lines=new StringBuilder();
                     sequence++;
-                    for(int k=0;k<3;k++) {
+                    for(int k=live?2:0;k<3;k++) {
                         long t=SystemClock.elapsedRealtimeNanos();
                         Recognizer rec=engines[k];
                         StringBuilder words=new StringBuilder();
@@ -121,6 +124,26 @@ public class Listener extends Service {
                         lines.append(names[k]+" "+ms+" ms • "+(text.isEmpty()?"(empty)":text)+"\\n");
                     }
                     note(lines.toString().replace("\\n","\n")+"Clip "+sequence+" • "+clip.length/16+" ms audio\n");
+                    if(live && running) {
+                        String line=results.getJSONObject(0).getString("text");
+                        long now=SystemClock.elapsedRealtime();
+                        String cmd=gate.accept(String.join(",",Marine.phrases(false)).replace(",[unk]",""),line,now,false);
+                        if(cmd!=null && cmd.isEmpty()) {
+                            follow=now+6000;
+                            note("Wake heard • speak now");
+                        } else if(cmd!=null) {
+                            follow=0;
+                            if(cmd.contains("[unk]") || sending) note("Skipped • uncertain or busy");
+                            else {
+                                String issued=java.time.Instant.now().toString();
+                                sending=true;
+                                network.execute(()->{
+                                    try { if(running) note(new SignalK(getSharedPreferences("voice",0)).run(endpoint,cmd,issued)); }
+                                    finally { sending=false; }
+                                });
+                            }
+                        }
+                    }
                     if(recordSamples) {
                         try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end); }
                         catch(Exception ex) { recordSamples=false; note("Recording stopped • "+ex.getMessage()); }
