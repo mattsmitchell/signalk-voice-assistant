@@ -4,7 +4,7 @@ import static org.junit.Assert.*;
 public class MarineTest {
  @Test public void vocabulary() {
     assertEquals(10,Marine.phrases(false).size());
-    assertEquals(291,Marine.phrases(true).size());
+    assertEquals(301,Marine.phrases(true).size());
     assertTrue(Marine.phrases(true).contains("port alternator current"));
     assertTrue(Marine.phrases(true).contains("check the sea zone"));
     assertEquals("",Marine.prefix("[unk]"));
