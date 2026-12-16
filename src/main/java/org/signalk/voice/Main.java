@@ -13,7 +13,7 @@ public class Main extends Activity {
     SharedPreferences prefs;
     EditText wake, url;
     Spinner engine;
-    CheckBox live;
+    CheckBox live, shortContext;
     TextView state, history;
     ProgressBar level;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -61,7 +61,7 @@ public class Main extends Activity {
         if(live.isChecked() && (!prefs.contains("secret") || !endpoint.equals(prefs.getString("paired","")))) {
             url.setError("Pair with this server first or turn off live commands"); return;
         }
-        prefs.edit().putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
+        prefs.edit().putBoolean("shortContext",shortContext.isChecked()).putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
         startForegroundService(new Intent(this,Listener.class).setAction(action).putExtra("live",live.isChecked()));
     }
     static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -84,7 +84,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.3.0",18);
+        label("BOATY    /    OFFLINE VOICE     0.3.1",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -94,6 +94,11 @@ public class Main extends Activity {
             new String[]{"Whisper base.en","Whisper tiny.en","Vosk US"}));
         engine.setSelection(prefs.getInt("engine",0));
         panel.addView(engine);
+        shortContext=new CheckBox(this);
+        shortContext.setText("Short Whisper context (faster trial)");
+        shortContext.setChecked(prefs.getBoolean("shortContext",true));
+        shortContext.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
+        panel.addView(shortContext);
         live=new CheckBox(this);
         live.setText("Send live commands on Listen / Talk");
         live.setSaveEnabled(false);

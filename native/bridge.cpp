@@ -1,6 +1,7 @@
 #include <jni.h>
 #include "whisper.h"
 #include <vector>
+#include <algorithm>
 #include <string>
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -17,7 +18,7 @@ Java_org_signalk_voice_Whisper_free(JNIEnv *, jclass, jlong handle) {
     whisper_free(reinterpret_cast<whisper_context *>(handle));
 }
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_org_signalk_voice_Whisper_decode(JNIEnv *e, jclass, jlong handle, jshortArray input) {
+Java_org_signalk_voice_Whisper_decode(JNIEnv *e, jclass, jlong handle, jshortArray input, jboolean short_context) {
     auto ctx = reinterpret_cast<whisper_context *>(handle);
     int n = e->GetArrayLength(input);
     std::vector<float> pcm(n);
@@ -26,6 +27,13 @@ Java_org_signalk_voice_Whisper_decode(JNIEnv *e, jclass, jlong handle, jshortArr
     e->ReleaseShortArrayElements(input,raw,JNI_ABORT);
     auto p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     p.n_threads=4;
+    // Whisper's audio encoder uses 50 positions per second.
+    // Leave extra context beyond the complete clip, including its quiet tail.
+    if (short_context) {
+        const int positions = (n + 319) / 320 + 64;
+        p.audio_ctx = std::min(whisper_n_audio_ctx(ctx),
+            std::max(256, ((positions + 63) / 64) * 64));
+    }
     p.language="en";
     p.no_context=true;
     p.no_timestamps=true;

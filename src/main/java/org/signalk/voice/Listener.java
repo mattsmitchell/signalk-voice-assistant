@@ -18,6 +18,7 @@ public class Listener extends Service {
     static volatile boolean sending;
     volatile boolean running, live;
     int engine=-1;
+    boolean shortContext;
     volatile int generation;
     volatile Gate gate=new Gate();
     volatile long follow;
@@ -40,6 +41,7 @@ public class Listener extends Service {
         int choice=prefs.getInt("engine",0);
         if(running && engine!=choice) { note("Stop first to switch engines"); return START_NOT_STICKY; }
         engine=choice;
+        shortContext=prefs.getBoolean("shortContext",true);
         gate=new Gate();
         follow=0;
         generation++;
@@ -172,7 +174,7 @@ public class Listener extends Service {
                     if(job!=null) { note("Busy • speech skipped"); continue; }
                     int ticket=session;
                     job=worker.submit(()->{
-                        String text=w.transcribe(clip);
+                        String text=w.transcribe(clip,shortContext);
                         heard(text,now,ticket,SystemClock.elapsedRealtime()-now);
                     });
                 }
