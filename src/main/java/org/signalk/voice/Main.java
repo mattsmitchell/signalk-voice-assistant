@@ -12,6 +12,8 @@ public class Main extends Activity {
     LinearLayout panel;
     SharedPreferences prefs;
     EditText wake, url;
+    Spinner engine;
+    CheckBox live;
     TextView state, history;
     ProgressBar level;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -56,8 +58,8 @@ public class Main extends Activity {
         try { if (!endpoint.isEmpty()) endpoint=SignalK.origin(endpoint); } catch(Exception e) {
             url.setError("Use a full HTTP or HTTPS address"); return;
         }
-        prefs.edit().putString("wake",phrase).putString("server",endpoint).apply();
-        startForegroundService(new Intent(this,Listener.class).setAction(action));
+        prefs.edit().putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
+        startForegroundService(new Intent(this,Listener.class).setAction(action).putExtra("live",live.isChecked()));
     }
     static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
     void connect(String action) {
@@ -79,17 +81,28 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.2.0",18);
+        label("BOATY    /    OFFLINE VOICE     0.3.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
+        label("Engine  •  Stop before changing models",15);
+        engine=new Spinner(this);
+        engine.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Whisper base.en","Whisper tiny.en","Vosk US"}));
+        engine.setSelection(prefs.getInt("engine",0));
+        panel.addView(engine);
+        live=new CheckBox(this);
+        live.setText("Send live commands on Listen / Talk");
+        live.setSaveEnabled(false);
+        live.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
+        panel.addView(live);
         LinearLayout row = new LinearLayout(this);
         panel.addView(row);
         button(row,"Listen / save",()->listen("start"));
         button(row,"Talk once",()->listen("talk"));
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
         label("Wake phrases  •  Separate alternatives with commas",15);
-        wake = field("Wake phrase",prefs.getString("wake","okay sugar shack"));
+        wake = field("Wake phrase",prefs.getString("wake","hey bosun, hey boson, hey boatswain, okay sugar shack"));
         label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
         url = field("https://…",prefs.getString("server","http://10.10.10.124"));
         LinearLayout controls=new LinearLayout(this);

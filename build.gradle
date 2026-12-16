@@ -2,21 +2,15 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
     namespace 'org.signalk.voice'
     compileSdk 35
-    flavorDimensions 'distribution'
-    productFlavors {
-        upgrade { dimension 'distribution'; manifestPlaceholders = [appLabel:'Boaty PUT'] }
-        trial {
-            dimension 'distribution'
-            applicationIdSuffix '.trial'
-            manifestPlaceholders = [appLabel:'Boaty Trial']
-        }
-    }
+    externalNativeBuild { cmake { path file('native/CMakeLists.txt'); version '3.22.1' } }
+    androidResources { noCompress += ['bin'] }
     defaultConfig {
         minSdk 29
         targetSdk 34
-        applicationId 'org.signalk.voice.puttest'
-        versionCode 3
-        versionName '0.2.0'
+        manifestPlaceholders = [appLabel:'Boaty Whisper']
+        applicationId 'org.signalk.voice.puttest.whisper'
+        versionCode 4
+        versionName '0.3.0'
         ndk { abiFilters 'arm64-v8a' }
     }
 }
