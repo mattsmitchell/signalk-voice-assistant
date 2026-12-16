@@ -10,8 +10,8 @@ import java.util.zip.*;
 
 final class Samples {
     static File dir(Context c) { return new File(c.getFilesDir(),"samples"); }
-    static void save(Context c, String engine, short[] pcm, int count, String text,
-                     long decodeMs, long elapsedMs, long wallMs) throws Exception {
+    static synchronized void save(Context c, short[] pcm, JSONArray results, long wallMs, long elapsedMs) throws Exception {
+        int count=pcm.length;
         File d=dir(c);
         if(!d.exists() && !d.mkdirs()) throw new IOException("Cannot create samples directory");
         File[] files=d.listFiles((f,n)->n.endsWith(".json"));
@@ -29,16 +29,16 @@ final class Samples {
                 for(int i=0;i<count;i++) b.putShort(pcm[i]);
                 out.write(b.array());
             }
-            JSONObject obj=new JSONObject().put("id",id).put("engine",engine)
+            JSONObject obj=new JSONObject().put("id",id).put("version","0.4.0").put("results",results)
                 .put("capturedAt",java.time.Instant.ofEpochMilli(wallMs).toString())
                 .put("sampleRate",16000).put("channels",1).put("format","pcm_s16le")
-                .put("audioMs",count/16.0).put("decodeMs",decodeMs)
-                .put("resultLatencyMs",elapsedMs).put("text",text).put("expectedText",JSONObject.NULL)
+                .put("audioMs",count/16.0)
+                .put("comparisonMs",elapsedMs).put("expectedText",JSONObject.NULL)
                 .put("wav",wav.getName());
             try(Writer out=new OutputStreamWriter(new FileOutputStream(json),"UTF-8")) { out.write(obj.toString(2)); }
         } catch(Exception e) { wav.delete(); json.delete(); throw e; }
     }
-    static void export(Context c,Uri uri) throws IOException {
+    static synchronized void export(Context c,Uri uri) throws IOException {
         File[] files=dir(c).listFiles((f,n)->n.endsWith(".json") || n.endsWith(".wav"));
         if(files==null || files.length==0) throw new IOException("No samples");
         try(OutputStream raw=c.getContentResolver().openOutputStream(uri,"wt")) {
@@ -55,7 +55,7 @@ final class Samples {
             }
         }
     }
-    static void clear(Context c) {
+    static synchronized void clear(Context c) {
         File[] files=dir(c).listFiles();
         if(files!=null) for(File f:files) f.delete();
     }

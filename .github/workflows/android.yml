@@ -19,10 +19,9 @@ jobs:
           unzip -q model.zip
           mkdir -p src/main/assets
           mv vosk-model-small-en-us-0.15 src/main/assets/model
-          bash prepare.sh
           gradle testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Boaty-Whisper-0.3.2-arm64
+          name: Boaty-Marine-0.4.0-arm64
           path: build/outputs/apk/debug/*.apk
           if-no-files-found: error

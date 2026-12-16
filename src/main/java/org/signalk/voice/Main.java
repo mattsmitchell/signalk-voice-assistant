@@ -47,33 +47,7 @@ public class Main extends Activity {
         b.setOnClickListener(v -> action.run());
         row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
     }
-    void listen(String action) {
-        if (checkSelfPermission(RECORD_AUDIO)!=0) {
-            requestPermissions(new String[]{RECORD_AUDIO},1);
-            return;
-        }
-        String phrase = wake.getText().toString().trim();
-        String endpoint = url.getText().toString().trim();
-        if (phrase.isEmpty()) { wake.setError("Enter a wake phrase"); return; }
-        try { if (!endpoint.isEmpty()) endpoint=SignalK.origin(endpoint); } catch(Exception e) {
-            url.setError("Use a full HTTP or HTTPS address"); return;
-        }
-        if(live.isChecked() && (!prefs.contains("secret") || !endpoint.equals(prefs.getString("paired","")))) {
-            url.setError("Pair with this server first or turn off live commands"); return;
-        }
-        prefs.edit().putBoolean("recordSamples",record.isChecked()).putBoolean("shortContext",shortContext.isChecked()).putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
-        startForegroundService(new Intent(this,Listener.class).setAction(action).putExtra("live",live.isChecked()));
-    }
     static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
-    void connect(String action) {
-        String host=url.getText().toString().trim();
-        if(action!=null) {
-            try { SignalK.origin(host); } catch(Exception e) { url.setError("Use server origin only"); return; }
-            prefs.edit().putString("server",host).apply();
-        }
-        Listener.note("Signal K • working…");
-        pairing.execute(()->Listener.note(new SignalK(prefs).run(host,action)));
-    }
     public void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("voice",0);
@@ -82,56 +56,32 @@ public class Main extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(48,28,48,28);
         panel.setBackgroundColor(Color.rgb(8,25,42));
-        scroll.addView(panel);
+        scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.3.2",18);
+        label("BOATY    /    MARINE TEST     0.4.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
-        label("Engine  •  Stop before changing models",15);
-        engine=new Spinner(this);
-        engine.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"Whisper base.en","Whisper tiny.en","Vosk US"}));
-        engine.setSelection(prefs.getInt("engine",0));
-        panel.addView(engine);
-        shortContext=new CheckBox(this);
-        shortContext.setText("Short Whisper context (faster trial)");
-        shortContext.setChecked(prefs.getBoolean("shortContext",true));
-        shortContext.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
-        panel.addView(shortContext);
+        label("Offline comparison • no Signal K commands",16);
+        label("Hey, Okay or Hello + Bosun, Boatswain or Sugar Shack",15);
         record=new CheckBox(this);
-        record.setText("Record WAV + JSON locally (up to 100 samples)");
-        record.setChecked(prefs.getBoolean("recordSamples",false));
+        record.setText("Save WAV + three transcripts locally (100 clips max)");
         record.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
         panel.addView(record);
-        live=new CheckBox(this);
-        live.setText("Send live commands on Listen / Talk");
-        live.setSaveEnabled(false);
-        live.setChecked(Listener.sending);
-        live.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
-        panel.addView(live);
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout row=new LinearLayout(this);
         panel.addView(row);
-        button(row,"Listen / save",()->listen("start"));
-        button(row,"Talk once",()->listen("talk"));
+        button(row,"Listen",()->{
+            if(checkSelfPermission(RECORD_AUDIO)!=0) { requestPermissions(new String[]{RECORD_AUDIO},1); return; }
+            startForegroundService(new Intent(this,Listener.class).putExtra("record",record.isChecked()));
+        });
         button(row,"Stop",()->stopService(new Intent(this,Listener.class)));
-        label("Wake phrases  •  Separate alternatives with commas",15);
-        wake = field("Wake phrase",prefs.getString("wake","hey bosun, hey boson, hey boatswain, okay sugar shack"));
-        label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
-        url = field("https://…",prefs.getString("server","http://10.10.10.124"));
-        LinearLayout controls=new LinearLayout(this);
-        panel.addView(controls);
-        button(controls,"Request / Check",()->connect(""));
-        button(controls,"Probe",()->connect("probe"));
-        button(controls,"Forget",()->new AlertDialog.Builder(this).setMessage("Forget local access and stop listening?")
-            .setPositiveButton("Forget",(dialog,id)->{stopService(new Intent(this,Listener.class));connect(null);})
-            .setNegativeButton("Cancel",null).show());
+        label("Say one phrase, then wait for all three results. Stop before exporting.",15);
         LinearLayout exports=new LinearLayout(this);
         panel.addView(exports);
         button(exports,"Export ZIP",()->{
             stopService(new Intent(this,Listener.class));
             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Boaty-samples.zip");
+                .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Boaty-Marine.zip");
             startActivityForResult(i,42);
         });
         button(exports,"Clear samples",()->new AlertDialog.Builder(this)

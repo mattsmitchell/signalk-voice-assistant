@@ -27,33 +27,21 @@ public class Listener extends Service {
     public IBinder onBind(Intent i) { return null; }
     static synchronized void note(String line) {
         String s = line + "\n" + logText;
-        logText = s.substring(0,Math.min(900,s.length()));
+        logText = s.substring(0,Math.min(5000,s.length()));
     }
     public int onStartCommand(Intent i,int flags,int id) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("mic","Microphone",NotificationManager.IMPORTANCE_LOW));
         startForeground(1,new Notification.Builder(this,"mic")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Boaty is listening")
+            .setContentTitle("Boaty Marine • offline preview")
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE))
             .build());
-        SharedPreferences prefs = getSharedPreferences("voice",0);
-        int choice=prefs.getInt("engine",0);
-        if(running && engine!=choice) { note("Stop first to switch engines"); return START_NOT_STICKY; }
-        engine=choice;
-        recordSamples=prefs.getBoolean("recordSamples",false);
-        shortContext=prefs.getBoolean("shortContext",true);
-        gate=new Gate();
-        follow=0;
-        generation++;
-        sending=live=i.getBooleanExtra("live",false);
-        phrase = prefs.getString("wake","hey boaty");
-        endpoint = prefs.getString("server","");
-        manualUntil = "talk".equals(i.getAction()) ? SystemClock.elapsedRealtime()+15000 : 0;
-        if (!running) {
-            running = true;
+        if(!running) {
+            recordSamples=i.getBooleanExtra("record",false);
+            running=true;
             audio.execute(this::capture);
-        } else status = manualUntil > 0 ? "Speak now" : "Listening";
+        }
         return START_NOT_STICKY;
     }
     public void onDestroy() {
@@ -79,7 +67,6 @@ public class Listener extends Service {
     void capture() {
         AudioRecord mic = null;
         try {
-            if(engine!=2) { listenWhisper(); return; }
             status = "Loading English model…";
             File dir = new File(getFilesDir(),"english015");
             File ready = new File(getFilesDir(),"ready015");
@@ -87,136 +74,61 @@ public class Listener extends Service {
                 copy("model",dir);
                 ready.createNewFile();
             }
-            try (Model model=new Model(dir.getPath()); Recognizer rec=new Recognizer(model,16000f)) {
-                if (!running) return;
-                mic = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
+            try (Model model=new Model(dir.getPath());
+                 Recognizer standard=new Recognizer(model,16000f);
+                 Recognizer wake=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(false)).toString());
+                 Recognizer marine=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(true)).toString())) {
+                if(!running) return;
+                mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
                     AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
-                    Math.max(32000,AudioRecord.getMinBufferSize(16000,16,2)));
+                    Math.max(64000,AudioRecord.getMinBufferSize(16000,16,2)));
                 mic.startRecording();
-                short[] buf = new short[1600];
-                short[] segment=new short[240000];
-                int used=0;
-                long processing=0, started=System.currentTimeMillis();
-                boolean overflow=false;
-
-                while (running) {
-                    int n = mic.read(buf,0,buf.length);
-                    if (!running) break;
-                    if (n<=0) throw new IOException("Microphone error "+n);
-                    int max=0;
-                    for(int j=0;j<n;j++) max=Math.max(max,Math.abs((int)buf[j]));
-                    peak=Math.min(100,max/80);
-                    long now=SystemClock.elapsedRealtime();
-                    status = "Vosk"+(live?" • live":" • preview")+(now<Math.max(follow,manualUntil) ? " • speak now" : " • listening");
-                    if(recordSamples) {
-                        if(used+n<=segment.length && !overflow) {
-                            System.arraycopy(buf,0,segment,used,n); used+=n;
-                        } else overflow=true;
-                    }
-                    long begin=SystemClock.elapsedRealtime();
-                    boolean complete=rec.acceptWaveForm(buf,n);
-                    processing+=SystemClock.elapsedRealtime()-begin;
-                    if (!complete) continue;
-                    long decode=SystemClock.elapsedRealtime();
-                    String words=new JSONObject(rec.getResult()).optString("text","").trim();
-                    processing+=SystemClock.elapsedRealtime()-decode;
-                    note("Vosk "+processing+" ms • Heard   "+words);
-                    if(recordSamples && !overflow && used>0 && !words.isEmpty())
-                        saveSample("Vosk",segment,used,words,processing,processing,started);
-                    used=0; processing=0; overflow=false; started=System.currentTimeMillis();
-                    if (words.isEmpty()) continue;
-                    heard(words,now,generation,0);
-                }
-            }
-        } catch (Exception | LinkageError e) {
-            if (running) { note("Error   "+e); stopSelf(); }
-        } finally {
-            if (mic!=null) mic.release();
-        }
-    }
-
-    void saveSample(String name,short[] pcm,int n,String words,long decode,long latency,long wall) {
-        try { Samples.save(this,name,pcm,n,words,decode,latency,wall); }
-        catch(Exception e) { recordSamples=false; note("Recording stopped • "+e.getMessage()); }
-    }
-    static boolean repeated(String s) {
-        String[] w=s.toLowerCase(java.util.Locale.US).split("\\s+");
-        if(w.length<6) return false;
-        for(int i=0;i+5<w.length;i++)
-            if(w[i].equals(w[i+2]) && w[i].equals(w[i+4]) &&
-               w[i+1].equals(w[i+3]) && w[i+1].equals(w[i+5])) return true;
-        return false;
-    }
-    void heard(String words,long now,int session,long ms) {
-        if(!running || generation!=session || words.isEmpty()) return;
-        if(engine!=2) note("Whisper "+ms+" ms • Heard   "+words);
-        String cleaned=words.replaceAll("[.,!?;:…—]+"," ").trim();
-        if(cleaned.isEmpty()) return;
-        if(words.length()>600 || repeated(cleaned)) { note("Repeated transcript ignored"); return; }
-        if(ms>12000) { note("Too slow • ignored"); return; }
-        String command=gate.accept(phrase,cleaned,now,now<manualUntil);
-        if(command==null) return;
-        manualUntil=follow=0;
-        if(command.isEmpty()) { follow=now+6000; note("Wake phrase heard"); return; }
-        String url=endpoint;
-        boolean send=live && !url.isEmpty() && getSharedPreferences("voice",0).contains("secret");
-        note((send?"Command   ":"Preview   ")+command);
-        if(!send) return;
-        String issued=java.time.Instant.now().minusMillis(ms).toString();
-        network.execute(()->{
-            if(running && generation==session && live)
-                note(new SignalK(getSharedPreferences("voice",0)).run(url,command,issued));
-        });
-    }
-
-    void listenWhisper() throws Exception {
-        String model=engine==0?"base.en":"tiny.en";
-        status="Loading "+model;
-        File file=new File(getFilesDir(),model+".bin");
-        if(!file.exists()) {
-            File tmp=new File(getFilesDir(),"model.tmp");
-            copy(model+".bin",tmp);
-            if(!tmp.renameTo(file)) throw new IOException("Model install failed");
-        }
-        if(!running) return;
-        try(Whisper w=new Whisper(file.getPath())) {
-            AudioRecord mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
-                AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
-                Math.max(32000,AudioRecord.getMinBufferSize(16000,16,2)));
-            ExecutorService worker=Executors.newSingleThreadExecutor();
-            try {
-                mic.startRecording();
-                short[] frame=new short[1600];
                 SpeechWindow window=new SpeechWindow();
-                Future<?> job=null;
-                int session=generation;
+                short[] frame=new short[1600];
+                int sequence=0;
                 while(running) {
+                    status=recordSamples?"Listening • recording":"Listening • preview";
                     int n=mic.read(frame,0,frame.length,AudioRecord.READ_BLOCKING);
+                    if(!running) break;
                     if(n!=frame.length) throw new IOException("Audio read "+n);
-                    if(session!=generation) { window=new SpeechWindow(); session=generation; }
                     int max=0;
                     for(short v:frame) max=Math.max(max,Math.abs((int)v));
                     peak=Math.min(100,max/80);
-                    long now=SystemClock.elapsedRealtime();
-                    if(job!=null && job.isDone()) { job.get(); job=null; }
-                    status=model+(live?" • live":" • preview")+(job!=null?" • decoding":
-                        now<Math.max(follow,manualUntil)?" • speak now":" • listening");
                     short[] clip=window.accept(frame);
                     if(clip==null) continue;
-                    if(job!=null) { note("Busy • speech skipped"); continue; }
-                    int ticket=session;
-                    job=worker.submit(()->{
-                        String text=w.transcribe(clip,shortContext);
-                        long ms=SystemClock.elapsedRealtime()-now;
-                        if(recordSamples) saveSample("Whisper "+model,clip,clip.length,text,ms,ms,System.currentTimeMillis()-ms-clip.length/16);
-                        heard(text,now,ticket,ms);
-                    });
+                    status="Comparing three vocabularies";
+                    long end=SystemClock.elapsedRealtime(), start=System.currentTimeMillis()-clip.length/16;
+                    Recognizer[] engines={standard,wake,marine};
+                    String[] names={"Vosk Standard","Vosk Wake","Vosk Marine"};
+                    org.json.JSONArray results=new org.json.JSONArray();
+                    StringBuilder lines=new StringBuilder();
+                    sequence++;
+                    for(int k=0;k<3;k++) {
+                        long t=SystemClock.elapsedRealtimeNanos();
+                        Recognizer rec=engines[k];
+                        StringBuilder words=new StringBuilder();
+                        short[] block=new short[1600];
+                        for(int off=0;off<clip.length;off+=block.length) {
+                            System.arraycopy(clip,off,block,0,block.length);
+                            if(rec.acceptWaveForm(block,block.length))
+                                words.append(new JSONObject(rec.getResult()).optString("text")).append(" ");
+                        }
+                        words.append(new JSONObject(rec.getFinalResult()).optString("text"));
+                        long ms=(SystemClock.elapsedRealtimeNanos()-t)/1000000;
+                        String text=words.toString().trim();
+                        results.put(new JSONObject().put("engine",names[k]).put("text",text)
+                            .put("decodeMs",ms).put("wakePrefix",Marine.prefix(text)));
+                        lines.append(names[k]+" "+ms+" ms • "+(text.isEmpty()?"(empty)":text)+"\\n");
+                    }
+                    note(lines.toString().replace("\\n","\n")+"Clip "+sequence+" • "+clip.length/16+" ms audio\n");
+                    if(recordSamples) {
+                        try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end); }
+                        catch(Exception ex) { recordSamples=false; note("Recording stopped • "+ex.getMessage()); }
+                    }
                 }
-            } finally {
-                mic.release();
-                worker.shutdown();
-                while(!worker.awaitTermination(1,TimeUnit.SECONDS)) {}
             }
-        }
+        } catch(Exception | LinkageError ex) {
+            if(running) { note("Error • "+ex); stopSelf(); }
+        } finally { if(mic!=null) mic.release(); }
     }
 }
