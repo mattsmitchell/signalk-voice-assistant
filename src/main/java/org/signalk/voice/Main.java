@@ -13,7 +13,7 @@ public class Main extends Activity {
     SharedPreferences prefs;
     EditText wake, url;
     Spinner engine;
-    CheckBox live, shortContext;
+    CheckBox live, shortContext, record;
     TextView state, history;
     ProgressBar level;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -61,7 +61,7 @@ public class Main extends Activity {
         if(live.isChecked() && (!prefs.contains("secret") || !endpoint.equals(prefs.getString("paired","")))) {
             url.setError("Pair with this server first or turn off live commands"); return;
         }
-        prefs.edit().putBoolean("shortContext",shortContext.isChecked()).putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
+        prefs.edit().putBoolean("recordSamples",record.isChecked()).putBoolean("shortContext",shortContext.isChecked()).putInt("engine",engine.getSelectedItemPosition()).putString("wake",phrase).putString("server",endpoint).apply();
         startForegroundService(new Intent(this,Listener.class).setAction(action).putExtra("live",live.isChecked()));
     }
     static final java.util.concurrent.ExecutorService pairing=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -84,7 +84,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    OFFLINE VOICE     0.3.1",18);
+        label("BOATY    /    OFFLINE VOICE     0.3.2",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -99,6 +99,11 @@ public class Main extends Activity {
         shortContext.setChecked(prefs.getBoolean("shortContext",true));
         shortContext.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
         panel.addView(shortContext);
+        record=new CheckBox(this);
+        record.setText("Record WAV + JSON locally (up to 100 samples)");
+        record.setChecked(prefs.getBoolean("recordSamples",false));
+        record.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
+        panel.addView(record);
         live=new CheckBox(this);
         live.setText("Send live commands on Listen / Talk");
         live.setSaveEnabled(false);
@@ -121,8 +126,29 @@ public class Main extends Activity {
         button(controls,"Forget",()->new AlertDialog.Builder(this).setMessage("Forget local access and stop listening?")
             .setPositiveButton("Forget",(dialog,id)->{stopService(new Intent(this,Listener.class));connect(null);})
             .setNegativeButton("Cancel",null).show());
+        LinearLayout exports=new LinearLayout(this);
+        panel.addView(exports);
+        button(exports,"Export ZIP",()->{
+            stopService(new Intent(this,Listener.class));
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip").putExtra(Intent.EXTRA_TITLE,"Boaty-samples.zip");
+            startActivityForResult(i,42);
+        });
+        button(exports,"Clear samples",()->new AlertDialog.Builder(this)
+            .setMessage("Delete all locally recorded samples?")
+            .setPositiveButton("Delete",(d,w)->{stopService(new Intent(this,Listener.class)); Samples.clear(this);})
+            .setNegativeButton("Cancel",null).show());
         history = label("",19);
         if (checkSelfPermission(RECORD_AUDIO)!=0) requestPermissions(new String[]{RECORD_AUDIO},1);
+    }
+    protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        if(request==42 && result==RESULT_OK && data!=null && data.getData()!=null) {
+            pairing.execute(()->{
+                try { Samples.export(this,data.getData()); Listener.note("ZIP exported"); }
+                catch(Exception e) { Listener.note("Export failed • "+e.getMessage()); }
+            });
+        }
     }
     protected void onResume() { super.onResume(); ui.post(refresh); }
     protected void onPause() { ui.removeCallbacks(refresh); super.onPause(); }

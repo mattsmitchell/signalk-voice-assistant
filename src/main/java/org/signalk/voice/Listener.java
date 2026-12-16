@@ -18,7 +18,7 @@ public class Listener extends Service {
     static volatile boolean sending;
     volatile boolean running, live;
     int engine=-1;
-    boolean shortContext;
+    boolean shortContext, recordSamples;
     volatile int generation;
     volatile Gate gate=new Gate();
     volatile long follow;
@@ -41,6 +41,7 @@ public class Listener extends Service {
         int choice=prefs.getInt("engine",0);
         if(running && engine!=choice) { note("Stop first to switch engines"); return START_NOT_STICKY; }
         engine=choice;
+        recordSamples=prefs.getBoolean("recordSamples",false);
         shortContext=prefs.getBoolean("shortContext",true);
         gate=new Gate();
         follow=0;
@@ -93,6 +94,10 @@ public class Listener extends Service {
                     Math.max(32000,AudioRecord.getMinBufferSize(16000,16,2)));
                 mic.startRecording();
                 short[] buf = new short[1600];
+                short[] segment=new short[240000];
+                int used=0;
+                long processing=0, started=System.currentTimeMillis();
+                boolean overflow=false;
 
                 while (running) {
                     int n = mic.read(buf,0,buf.length);
@@ -103,8 +108,22 @@ public class Listener extends Service {
                     peak=Math.min(100,max/80);
                     long now=SystemClock.elapsedRealtime();
                     status = "Vosk"+(live?" • live":" • preview")+(now<Math.max(follow,manualUntil) ? " • speak now" : " • listening");
-                    if (!rec.acceptWaveForm(buf,n)) continue;
+                    if(recordSamples) {
+                        if(used+n<=segment.length && !overflow) {
+                            System.arraycopy(buf,0,segment,used,n); used+=n;
+                        } else overflow=true;
+                    }
+                    long begin=SystemClock.elapsedRealtime();
+                    boolean complete=rec.acceptWaveForm(buf,n);
+                    processing+=SystemClock.elapsedRealtime()-begin;
+                    if (!complete) continue;
+                    long decode=SystemClock.elapsedRealtime();
                     String words=new JSONObject(rec.getResult()).optString("text","").trim();
+                    processing+=SystemClock.elapsedRealtime()-decode;
+                    note("Vosk "+processing+" ms • Heard   "+words);
+                    if(recordSamples && !overflow && used>0 && !words.isEmpty())
+                        saveSample("Vosk",segment,used,words,processing,processing,started);
+                    used=0; processing=0; overflow=false; started=System.currentTimeMillis();
                     if (words.isEmpty()) continue;
                     heard(words,now,generation,0);
                 }
@@ -116,11 +135,24 @@ public class Listener extends Service {
         }
     }
 
+    void saveSample(String name,short[] pcm,int n,String words,long decode,long latency,long wall) {
+        try { Samples.save(this,name,pcm,n,words,decode,latency,wall); }
+        catch(Exception e) { recordSamples=false; note("Recording stopped • "+e.getMessage()); }
+    }
+    static boolean repeated(String s) {
+        String[] w=s.toLowerCase(java.util.Locale.US).split("\\s+");
+        if(w.length<6) return false;
+        for(int i=0;i+5<w.length;i++)
+            if(w[i].equals(w[i+2]) && w[i].equals(w[i+4]) &&
+               w[i+1].equals(w[i+3]) && w[i+1].equals(w[i+5])) return true;
+        return false;
+    }
     void heard(String words,long now,int session,long ms) {
         if(!running || generation!=session || words.isEmpty()) return;
-        note((engine==2?"Vosk":"Whisper "+ms+" ms")+" • Heard   "+words);
+        if(engine!=2) note("Whisper "+ms+" ms • Heard   "+words);
         String cleaned=words.replaceAll("[.,!?;:…—]+"," ").trim();
         if(cleaned.isEmpty()) return;
+        if(words.length()>600 || repeated(cleaned)) { note("Repeated transcript ignored"); return; }
         if(ms>12000) { note("Too slow • ignored"); return; }
         String command=gate.accept(phrase,cleaned,now,now<manualUntil);
         if(command==null) return;
@@ -175,7 +207,9 @@ public class Listener extends Service {
                     int ticket=session;
                     job=worker.submit(()->{
                         String text=w.transcribe(clip,shortContext);
-                        heard(text,now,ticket,SystemClock.elapsedRealtime()-now);
+                        long ms=SystemClock.elapsedRealtime()-now;
+                        if(recordSamples) saveSample("Whisper "+model,clip,clip.length,text,ms,ms,System.currentTimeMillis()-ms-clip.length/16);
+                        heard(text,now,ticket,ms);
                     });
                 }
             } finally {

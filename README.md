@@ -1,4 +1,4 @@
-# Boaty Whisper 0.3.1
+# Boaty Whisper 0.3.2
 
 Standalone Android ARM64 experiment. Install alongside Boaty Trial or PUT and stop the other listener. The package org.signalk.voice.puttest.whisper has independent preferences and Android Keystore access. Keep the working app installed. A new debug runner may sign future builds differently.
 
@@ -19,3 +19,7 @@ Use a trusted LAN. HTTP exposes tokens and commands in transit. Tap Request / Ch
 ## Build
 
 See .github/workflows/android.yml for Android SDK 35, JDK 17, Gradle 8.9 and model preparation. Start in a fresh checkout. The build includes Vosk small US English 0.15 and whisper.cpp v1.7.6 with the English base and tiny models. Use a consistent private signing key for repeatable upgrades. Never commit signing secrets.
+
+## Recording samples
+
+Enable Record WAV + JSON and Listen / save. Stop before exporting a ZIP or clearing samples. Files may contain private conversations. Up to 100 samples are retained in app-private storage. Vosk timings sum recognition calls across the utterance; Whisper timings measure processing after speech segmentation. The JSON expectedText field can be filled in manually for regression tests. Vosk clips longer than 15 seconds are skipped. Export uses Android's document picker.
