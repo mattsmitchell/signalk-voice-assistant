@@ -106,6 +106,12 @@ final class SignalK {
             JSONObject obj=call(host+"/plugins/signalk-voice-commands/vocabulary","GET",null,token(host));
             if(obj.has("failure")) return "Vocabulary HTTP "+obj.getInt("failure")+" • previous list retained";
             org.json.JSONArray items=obj.getJSONArray("phrases");
+            org.json.JSONArray wake=obj.optJSONArray("wake");
+            if(wake!=null){
+                if(wake.length()<1||wake.length()>30)throw new IOException();
+                for(int j=0;j<wake.length();j++)
+                    if(!wake.getString(j).matches("[a-z][a-z ']{1,59}"))throw new IOException();
+            }
             String rev=obj.getString("revision");
             if(obj.getInt("schema")!=1 || !rev.matches("[a-f0-9]{12}") || items.length()<1 || items.length()>1800)
                 throw new IOException();
@@ -115,7 +121,7 @@ final class SignalK {
             prefs.edit().putLong("checked",System.currentTimeMillis()).putInt("aisCount",obj.optInt("aisCount",-1)).apply();
             if(rev.equals(prefs.getString("grammarId","")) && host.equals(prefs.getString("grammarHost","")))
                 return "Vocabulary unchanged";
-            if(!prefs.edit().putLong("updated",System.currentTimeMillis()).putString("grammarHost",host).putString("grammar",items.toString())
+            if(!prefs.edit().putLong("updated",System.currentTimeMillis()).putString("wakeList",wake==null?null:wake.toString()).putString("grammarHost",host).putString("grammar",items.toString())
                 .putString("grammarId",rev).commit()) return "Vocabulary storage failed";
             return "Saved "+items.length()+" phrases • "+rev+" • ready when idle";
         } catch(Exception e) { return "Reload failed • previous list retained • "+e.getClass().getSimpleName(); }
@@ -168,7 +174,7 @@ final class SignalK {
             String auth=token(host);
             JSONObject result=call(host+PATH,"PUT",new JSONObject().put("value",value),auth);
             String request=result.optString("requestId","");
-            for(int i=0;i<95 && "PENDING".equals(result.optString("state"));i++){
+            for(int i=0;i<170 && "PENDING".equals(result.optString("state"));i++){
                 if(!request.matches("[a-zA-Z0-9-]+")) break;
                 Thread.sleep(650);
                 result=call(host+"/signalk/v1/requests/"+request,"GET",null,auth);

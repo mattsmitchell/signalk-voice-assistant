@@ -90,7 +90,7 @@ public class Main extends Activity {
             .setPositiveButton("Forget",(dialog,id)->{stopService(new Intent(this,Listener.class));connect(null);})
             .setNegativeButton("Cancel",null).show());
 
-        label("Hey, Okay or Hello + Bosun, Boatswain or Sugar Shack",15);
+        label("Wake phrases from Signal K • see log after Listen",15);
         LinearLayout vocab=new LinearLayout(this);
         panel.addView(vocab);
         button(vocab,"Reload vocabulary",()->{

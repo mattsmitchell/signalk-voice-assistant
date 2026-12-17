@@ -93,17 +93,33 @@ public class Listener extends Service {
             }
         }
     }
-    String grammar() throws Exception {
-        SharedPreferences prefs=getSharedPreferences("voice",0);
-        String host=prefs.getString("paired","");
-        if(!host.isEmpty() && host.equals(prefs.getString("grammarHost","")) && prefs.contains("grammar")) {
-            org.json.JSONArray items=new org.json.JSONArray(prefs.getString("grammar","[]"));
-            note("Marine • "+items.length()+" phrases • "+prefs.getString("grammarId",""));
-            for(String wake:Marine.phrases(false)) items.put(wake);
-            return items.toString();
+    static class Pair implements AutoCloseable {
+        final Recognizer wake,marine;
+        final String revision,choices;
+        Pair(Model model,SharedPreferences prefs,boolean useSaved) throws Exception {
+            java.util.Map<String,?> snapshot=prefs.getAll();
+            boolean cached=useSaved && snapshot.containsKey("paired") && snapshot.get("paired").equals(snapshot.get("grammarHost")) && snapshot.containsKey("grammar");
+            revision=cached?(String)snapshot.get("grammarId"):"";
+            org.json.JSONArray list=cached && snapshot.containsKey("wakeList")?
+                new org.json.JSONArray((String)snapshot.get("wakeList")):new org.json.JSONArray(Marine.phrases(false));
+            java.util.ArrayList<String> names=new java.util.ArrayList<>();
+            for(int i=0;i<list.length();i++)if(!list.getString(i).equals("[unk]"))names.add(list.getString(i));
+            choices=String.join(",",names);
+            org.json.JSONArray items=cached?new org.json.JSONArray((String)snapshot.get("grammar")):new org.json.JSONArray(Marine.phrases(true));
+            int size=items.length();
+            names.add("[unk]");
+            if(cached)for(String name:names)items.put(name);
+            wake=new Recognizer(model,16000f,new org.json.JSONArray(names).toString());
+            try {marine=new Recognizer(model,16000f,items.toString());}
+            catch(Exception e){wake.close();throw e;}
+            note("Marine • "+size+" phrases • "+(cached?revision:"built-in")+" • wake: "+choices);
         }
-        note("Marine • built-in vocabulary");
-        return new org.json.JSONArray(Marine.phrases(true)).toString();
+        String prefix(String line) {
+            String best="";
+            for(String s:choices.split(","))if(s.length()>best.length() && (line.equals(s)||line.startsWith(s+" ")))best=s;
+            return best;
+        }
+        public void close(){wake.close();marine.close();}
     }
     void capture() {
         SharedPreferences prefs=getSharedPreferences("voice",0);
@@ -117,12 +133,11 @@ public class Listener extends Service {
                 ready.createNewFile();
             }
             try (Model model=new Model(dir.getPath());
-                 Recognizer standard=new Recognizer(model,16000f);
-                 Recognizer wake=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(false)).toString())) {
-                loaded=prefs.getString("grammarId","");
-                Recognizer marine;
-                try { marine=new Recognizer(model,16000f,grammar()); }
-                catch(Exception bad){ loaded=""; marine=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(true)).toString()); note("Using built-in vocabulary"); }
+                 Recognizer standard=new Recognizer(model,16000f)) {
+                Pair pair;
+                try { pair=new Pair(model,prefs,true); }
+                catch(Exception bad){pair=new Pair(model,prefs,false);}
+                loaded=pair.revision;
                 try {
                 long idle=SystemClock.elapsedRealtime();
                 if(!running) return;
@@ -161,10 +176,10 @@ public class Listener extends Service {
                         diagnostics+=" • update pending";
                         if(tick-idle>=10000 && running) {
                             try {
-                                Recognizer replacement=new Recognizer(model,16000f,grammar());
-                                Recognizer previous=marine;
-                                marine=replacement;
-                                loaded=pending;
+                                Pair replacement=new Pair(model,prefs,true);
+                                Pair previous=pair;
+                                pair=replacement;
+                                loaded=pair.revision; gate=new Gate();
                                 previous.close();
                                 note("Applied vocabulary "+loaded);
                             } catch(Exception ex){ note("Keeping previous recognizer"); }
@@ -174,7 +189,7 @@ public class Listener extends Service {
                     if(clip==null) continue;
                     status=live?"LIVE • Marine":"Comparing three vocabularies";
                     long end=SystemClock.elapsedRealtime(), start=System.currentTimeMillis()-clip.length/16;
-                    Recognizer[] engines={standard,wake,marine};
+                    Recognizer[] engines={standard,pair.wake,pair.marine};
                     String[] names={"Vosk Standard","Vosk Wake","Vosk Marine"};
                     org.json.JSONArray results=new org.json.JSONArray();
                     StringBuilder lines=new StringBuilder();
@@ -193,14 +208,14 @@ public class Listener extends Service {
                         long ms=(SystemClock.elapsedRealtimeNanos()-t)/1000000;
                         String text=words.toString().trim();
                         results.put(new JSONObject().put("engine",names[k]).put("text",text)
-                            .put("decodeMs",ms).put("wakePrefix",Marine.prefix(text)));
+                            .put("decodeMs",ms).put("wakePrefix",pair.prefix(text)));
                         lines.append(names[k]+" "+ms+" ms • "+(text.isEmpty()?"(empty)":text)+"\\n");
                     }
                     note(lines.toString().replace("\\n","\n")+"Clip "+sequence+" • "+clip.length/16+" ms audio\n");
                     if(live && running) {
                         String line=results.getJSONObject(0).getString("text");
                         long now=SystemClock.elapsedRealtime();
-                        String cmd=gate.accept(String.join(",",Marine.phrases(false)).replace(",[unk]",""),line,now,false);
+                        String cmd=gate.accept(pair.choices,line,now,false);
                         if(cmd!=null && cmd.isEmpty()) {
                             follow=now+6000;
                             note("Wake heard • speak now");
@@ -223,7 +238,7 @@ public class Listener extends Service {
                     }
                     if(sampleOnly) { stopSelf(); break; }
                 }
-                } finally { marine.close(); }
+                } finally { pair.close(); }
             }
         } catch(Exception | LinkageError ex) {
             if(running) { note("Error • "+ex); stopSelf(); }
