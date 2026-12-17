@@ -98,6 +98,25 @@ final class SignalK {
         } finally {h.disconnect();}
     }
 
+    String reloadVocabulary(String raw) {
+        try {
+            String host=origin(raw);
+            if(!host.equals(prefs.getString("paired","")) || !prefs.contains("secret"))
+                return "Pair this server first";
+            JSONObject obj=call(host+"/plugins/signalk-voice-commands/vocabulary","GET",null,token(host));
+            if(obj.has("failure")) return "Vocabulary HTTP "+obj.getInt("failure")+" • previous list retained";
+            org.json.JSONArray items=obj.getJSONArray("phrases");
+            String rev=obj.getString("revision");
+            if(obj.getInt("schema")!=1 || !rev.matches("[a-f0-9]{12}") || items.length()<1 || items.length()>1800)
+                throw new IOException();
+            for(int i=0;i<items.length();i++)
+                if(!items.getString(i).matches("[a-z][a-z ']{0,119}")) throw new IOException();
+            if(!prefs.edit().putString("grammarHost",host).putString("grammar",items.toString())
+                .putString("grammarId",rev).commit()) return "Vocabulary storage failed";
+            return "Saved "+items.length()+" phrases • "+rev+" • tap Listen";
+        } catch(Exception e) { return "Reload failed • previous list retained • "+e.getClass().getSimpleName(); }
+    }
+
     String run(String host,String command) {
         return run(host,command,java.time.Instant.now().toString());
     }
@@ -105,7 +124,7 @@ final class SignalK {
     String run(String host,String command,String issued) {
         try {
             if(command==null) {
-                prefs.edit().remove("voiceDevice").remove("secret").remove("pending").remove("paired").commit();
+                prefs.edit().remove("grammarHost").remove("grammar").remove("grammarId").remove("voiceDevice").remove("secret").remove("pending").remove("paired").commit();
                 return "Forgot local access. Revoke old device in Signal K.";
             }
             host=origin(host);
@@ -155,3 +174,4 @@ final class SignalK {
         } catch(Exception e) { return "Signal K • "+e.getClass().getSimpleName(); }
     }
 }
+

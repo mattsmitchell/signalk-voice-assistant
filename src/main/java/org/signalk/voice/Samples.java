@@ -29,7 +29,7 @@ final class Samples {
                 for(int i=0;i<count;i++) b.putShort(pcm[i]);
                 out.write(b.array());
             }
-            JSONObject obj=new JSONObject().put("id",id).put("version","0.4.2").put("results",results)
+            JSONObject obj=new JSONObject().put("id",id).put("version","0.4.3").put("results",results)
                 .put("capturedAt",java.time.Instant.ofEpochMilli(wallMs).toString())
                 .put("sampleRate",16000).put("channels",1).put("format","pcm_s16le")
                 .put("audioMs",count/16.0)
@@ -60,3 +60,4 @@ final class Samples {
         if(files!=null) for(File f:files) f.delete();
     }
 }
+

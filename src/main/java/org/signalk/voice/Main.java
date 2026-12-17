@@ -67,7 +67,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.4.2",18);
+        label("BOATY    /    MARINE TEST     0.4.3",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -86,6 +86,21 @@ public class Main extends Activity {
             .setNegativeButton("Cancel",null).show());
 
         label("Hey, Okay or Hello + Bosun, Boatswain or Sugar Shack",15);
+        LinearLayout vocab=new LinearLayout(this);
+        panel.addView(vocab);
+        button(vocab,"Reload vocabulary",()->{
+            stopService(new Intent(this,Listener.class));
+            String host=url.getText().toString().trim();
+            Listener.note("Fetching vocabulary…");
+            pairing.execute(()->Listener.note(new SignalK(prefs).reloadVocabulary(host)));
+        });
+        button(vocab,"Use built-in",()->{
+            stopService(new Intent(this,Listener.class));
+            pairing.execute(()->{
+                prefs.edit().remove("grammar").remove("grammarHost").remove("grammarId").apply();
+                Listener.note("Built-in vocabulary • tap Listen");
+            });
+        });
         record=new CheckBox(this);
         record.setText("Save WAV + results locally (100 clips max)");
         record.setOnCheckedChangeListener((v,checked)->stopService(new Intent(this,Listener.class)));
@@ -95,7 +110,7 @@ public class Main extends Activity {
         button(row,"Listen",()->{
             if(checkSelfPermission(RECORD_AUDIO)!=0) { requestPermissions(new String[]{RECORD_AUDIO},1); return; }
             String host=url.getText().toString().trim();
-            if(live.isChecked() && (!prefs.contains("secret") || !host.equals(prefs.getString("paired","")))){
+            if(live.isChecked() && (!prefs.contains("secret") || !host.replaceFirst("/$","").equals(prefs.getString("paired","")))){
                 Listener.note("Pair this server first"); return;
             }
             startForegroundService(new Intent(this,Listener.class).putExtra("live",live.isChecked()).putExtra("host",host).putExtra("record",record.isChecked()));
@@ -134,3 +149,4 @@ public class Main extends Activity {
     protected void onResume() { super.onResume(); ui.post(refresh); }
     protected void onPause() { ui.removeCallbacks(refresh); super.onPause(); }
 }
+

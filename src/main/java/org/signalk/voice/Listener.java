@@ -69,6 +69,18 @@ public class Listener extends Service {
             }
         }
     }
+    String grammar() throws Exception {
+        SharedPreferences prefs=getSharedPreferences("voice",0);
+        String host=prefs.getString("paired","");
+        if(!host.isEmpty() && host.equals(prefs.getString("grammarHost","")) && prefs.contains("grammar")) {
+            org.json.JSONArray items=new org.json.JSONArray(prefs.getString("grammar","[]"));
+            note("Marine • "+items.length()+" phrases • "+prefs.getString("grammarId",""));
+            for(String wake:Marine.phrases(false)) items.put(wake);
+            return items.toString();
+        }
+        note("Marine • built-in vocabulary");
+        return new org.json.JSONArray(Marine.phrases(true)).toString();
+    }
     void capture() {
         AudioRecord mic = null;
         try {
@@ -82,7 +94,7 @@ public class Listener extends Service {
             try (Model model=new Model(dir.getPath());
                  Recognizer standard=new Recognizer(model,16000f);
                  Recognizer wake=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(false)).toString());
-                 Recognizer marine=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(true)).toString())) {
+                 Recognizer marine=new Recognizer(model,16000f,grammar())) {
                 if(!running) return;
                 mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
                     AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
@@ -169,3 +181,4 @@ public class Listener extends Service {
         } finally { if(mic!=null) mic.release(); }
     }
 }
+
