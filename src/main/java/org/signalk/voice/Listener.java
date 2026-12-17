@@ -18,7 +18,30 @@ public class Listener extends Service {
     static volatile boolean sending;
     volatile boolean running, live;
     static volatile String diagnostics=""; boolean sampleOnly;
-    int engine=-1;
+    static volatile boolean manual;
+    static volatile String refreshInfo="";
+    static volatile int guidedDone=-1;
+    int guide=-1;
+    volatile boolean fetching;
+    volatile long nextCheck;
+    String loaded="";
+    void checkVocabulary(SharedPreferences prefs,long now) {
+        if(sampleOnly || fetching || (!manual && now<nextCheck))return;
+        if(!manual && !prefs.getBoolean("auto",true))return;
+        String host=prefs.getString("paired","");
+        if(host.isEmpty()||!prefs.contains("secret"))return;
+        manual=false;
+        fetching=true;
+        refreshInfo="Checking vocabulary";
+        Main.pairing.execute(()->{
+            try {
+                String msg=new SignalK(prefs).reloadVocabulary(host);
+                boolean ok=msg.startsWith("Saved")||msg.contains("unchanged");
+                nextCheck=SystemClock.elapsedRealtime()+(ok?prefs.getInt("minutes",5)*60000L:60000L);
+                refreshInfo=msg+" • AIS "+prefs.getInt("aisCount",0)+" • checked "+java.time.LocalTime.now().withNano(0);
+            } finally {fetching=false;}
+        });
+    }
     boolean shortContext, recordSamples;
     volatile int generation;
     volatile Gate gate=new Gate();
@@ -32,7 +55,8 @@ public class Listener extends Service {
     }
     public int onStartCommand(Intent i,int flags,int id) {
         if(running) return START_NOT_STICKY;
-        sampleOnly=i.getBooleanExtra("sampleOnly",false);
+        guide=i.getIntExtra("guide",-1);
+        sampleOnly=guide>=0 || i.getBooleanExtra("sampleOnly",false);
         live=!sampleOnly && i.getBooleanExtra("live",false);
         endpoint=i.getStringExtra("host");
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -43,7 +67,7 @@ public class Listener extends Service {
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE))
             .build());
         if(!running) {
-            recordSamples=i.getBooleanExtra("record",false);
+            recordSamples=guide>=0 || i.getBooleanExtra("record",false);
             running=true;
             audio.execute(this::capture);
         }
@@ -82,6 +106,7 @@ public class Listener extends Service {
         return new org.json.JSONArray(Marine.phrases(true)).toString();
     }
     void capture() {
+        SharedPreferences prefs=getSharedPreferences("voice",0);
         AudioRecord mic = null;
         try {
             status = "Loading English model…";
@@ -93,8 +118,13 @@ public class Listener extends Service {
             }
             try (Model model=new Model(dir.getPath());
                  Recognizer standard=new Recognizer(model,16000f);
-                 Recognizer wake=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(false)).toString());
-                 Recognizer marine=new Recognizer(model,16000f,grammar())) {
+                 Recognizer wake=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(false)).toString())) {
+                loaded=prefs.getString("grammarId","");
+                Recognizer marine;
+                try { marine=new Recognizer(model,16000f,grammar()); }
+                catch(Exception bad){ loaded=""; marine=new Recognizer(model,16000f,new org.json.JSONArray(Marine.phrases(true)).toString()); note("Using built-in vocabulary"); }
+                try {
+                long idle=SystemClock.elapsedRealtime();
                 if(!running) return;
                 mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,
                     AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,
@@ -103,7 +133,7 @@ public class Listener extends Service {
                 SpeechWindow window=new SpeechWindow();
                 short[] frame=new short[1600];
                 int sequence=0,offset=0;
-                short[] sample=new short[64000];
+                short[] sample=new short[guide>=0?96000:64000];
                 while(running) {
                     status=live?(SystemClock.elapsedRealtime()<follow?"LIVE • Speak now":"LIVE • Listening for wake phrase"):recordSamples?"Listening • recording":"Listening • preview";
                     int n=mic.read(frame,0,frame.length,AudioRecord.READ_BLOCKING);
@@ -116,12 +146,30 @@ public class Listener extends Service {
                     if(sampleOnly) {
                         System.arraycopy(frame,0,sample,offset,n);
                         offset+=n;
-                        diagnostics="Mic test • "+offset/1600+" / 40";
+                        diagnostics="Speak now • "+offset/1600+" / "+sample.length/1600;
                         if(offset<sample.length) continue;
                         clip=sample;
                     } else {
                         clip=window.accept(frame);
                         diagnostics=window.info()+" • clips "+(sequence+(clip==null?0:1));
+                    }
+                    long tick=SystemClock.elapsedRealtime();
+                    checkVocabulary(prefs,tick);
+                    String pending=prefs.getString("grammarId","");
+                    if(sending || tick<follow || clip!=null || !window.info().startsWith("Waiting")) idle=tick;
+                    if(!sampleOnly && !pending.equals(loaded)) {
+                        diagnostics+=" • update pending";
+                        if(tick-idle>=10000 && running) {
+                            try {
+                                Recognizer replacement=new Recognizer(model,16000f,grammar());
+                                Recognizer previous=marine;
+                                marine=replacement;
+                                loaded=pending;
+                                previous.close();
+                                note("Applied vocabulary "+loaded);
+                            } catch(Exception ex){ note("Keeping previous recognizer"); }
+                            idle=tick;
+                        }
                     }
                     if(clip==null) continue;
                     status=live?"LIVE • Marine":"Comparing three vocabularies";
@@ -158,7 +206,7 @@ public class Listener extends Service {
                             note("Wake heard • speak now");
                         } else if(cmd!=null) {
                             follow=0;
-                            if(cmd.contains("[unk]") || sending) note("Skipped • uncertain or busy");
+                            if(sending) note("Skipped • uncertain or busy");
                             else {
                                 String issued=java.time.Instant.now().toString();
                                 sending=true;
@@ -170,11 +218,12 @@ public class Listener extends Service {
                         }
                     }
                     if(recordSamples) {
-                        try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end); note("WAV saved"); }
+                        try { Samples.save(this,clip,results,start,SystemClock.elapsedRealtime()-end,guide>=0?Guide.prompt(guide):null,loaded); if(guide>=0) guidedDone=guide; note("WAV saved"); }
                         catch(Exception ex) { recordSamples=false; note("Recording stopped • "+ex.getMessage()); }
                     }
                     if(sampleOnly) { stopSelf(); break; }
                 }
+                } finally { marine.close(); }
             }
         } catch(Exception | LinkageError ex) {
             if(running) { note("Error • "+ex); stopSelf(); }

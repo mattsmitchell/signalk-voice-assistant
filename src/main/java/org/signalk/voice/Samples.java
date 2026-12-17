@@ -10,7 +10,7 @@ import java.util.zip.*;
 
 final class Samples {
     static File dir(Context c) { return new File(c.getFilesDir(),"samples"); }
-    static synchronized void save(Context c, short[] pcm, JSONArray results, long wallMs, long elapsedMs) throws Exception {
+    static synchronized void save(Context c, short[] pcm, JSONArray results, long wallMs, long elapsedMs,String expected,String revision) throws Exception {
         int count=pcm.length;
         File d=dir(c);
         if(!d.exists() && !d.mkdirs()) throw new IOException("Cannot create samples directory");
@@ -29,11 +29,11 @@ final class Samples {
                 for(int i=0;i<count;i++) b.putShort(pcm[i]);
                 out.write(b.array());
             }
-            JSONObject obj=new JSONObject().put("id",id).put("version","0.4.3").put("results",results)
+            JSONObject obj=new JSONObject().put("id",id).put("version","0.5.0").put("results",results)
                 .put("capturedAt",java.time.Instant.ofEpochMilli(wallMs).toString())
                 .put("sampleRate",16000).put("channels",1).put("format","pcm_s16le")
                 .put("audioMs",count/16.0)
-                .put("comparisonMs",elapsedMs).put("expectedText",JSONObject.NULL)
+                .put("comparisonMs",elapsedMs).put("vocabularyRevision",revision).put("expectedText",expected==null?JSONObject.NULL:expected)
                 .put("wav",wav.getName());
             try(Writer out=new OutputStreamWriter(new FileOutputStream(json),"UTF-8")) { out.write(obj.toString(2)); }
         } catch(Exception e) { wav.delete(); json.delete(); throw e; }

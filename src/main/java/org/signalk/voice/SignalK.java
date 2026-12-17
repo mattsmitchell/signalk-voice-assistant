@@ -111,9 +111,13 @@ final class SignalK {
                 throw new IOException();
             for(int i=0;i<items.length();i++)
                 if(!items.getString(i).matches("[a-z][a-z ']{0,119}")) throw new IOException();
-            if(!prefs.edit().putString("grammarHost",host).putString("grammar",items.toString())
+            if(!host.equals(prefs.getString("paired","")) || !prefs.contains("secret")) return "Pairing changed";
+            prefs.edit().putLong("checked",System.currentTimeMillis()).putInt("aisCount",obj.optInt("aisCount",-1)).apply();
+            if(rev.equals(prefs.getString("grammarId","")) && host.equals(prefs.getString("grammarHost","")))
+                return "Vocabulary unchanged";
+            if(!prefs.edit().putLong("updated",System.currentTimeMillis()).putString("grammarHost",host).putString("grammar",items.toString())
                 .putString("grammarId",rev).commit()) return "Vocabulary storage failed";
-            return "Saved "+items.length()+" phrases • "+rev+" • tap Listen";
+            return "Saved "+items.length()+" phrases • "+rev+" • ready when idle";
         } catch(Exception e) { return "Reload failed • previous list retained • "+e.getClass().getSimpleName(); }
     }
 
@@ -160,11 +164,11 @@ final class SignalK {
                 if(!prefs.edit().putString("voiceDevice",device).commit()) return "Cannot save device ID";
             }
             JSONObject value=new JSONObject().put("id",UUID.randomUUID().toString())
-                .put("text",command).put("deviceId",device).put("issuedAt",issued);
+                .put("text",command.contains("[unk]")?"boaty recognition failure":command).put("deviceId",device).put("issuedAt",issued);
             String auth=token(host);
             JSONObject result=call(host+PATH,"PUT",new JSONObject().put("value",value),auth);
             String request=result.optString("requestId","");
-            for(int i=0;i<10 && "PENDING".equals(result.optString("state"));i++){
+            for(int i=0;i<95 && "PENDING".equals(result.optString("state"));i++){
                 if(!request.matches("[a-zA-Z0-9-]+")) break;
                 Thread.sleep(650);
                 result=call(host+"/signalk/v1/requests/"+request,"GET",null,auth);

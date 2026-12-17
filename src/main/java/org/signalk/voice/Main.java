@@ -14,12 +14,17 @@ public class Main extends Activity {
     EditText wake, url;
     Spinner engine;
     CheckBox live, shortContext, record;
-    TextView state, history;
+    TextView state, history, prompt;
+    int step=0;
+    void showStep() {
+        prompt.setText(step>=Guide.items.length?"Complete • Export ZIP":(step+1)+" / 50 • "+Guide.prompt(step));
+    }
     ProgressBar level;
     final Handler ui = new Handler(Looper.getMainLooper());
     final Runnable refresh = new Runnable() {
         public void run() {
-            state.setText(Listener.status+"\n"+Listener.diagnostics);
+            state.setText(Listener.status+"\n"+Listener.diagnostics+"\n"+Listener.refreshInfo);
+            if(Listener.guidedDone>=0){step=Listener.guidedDone+1;Listener.guidedDone=-1;showStep();}
             history.setText(Listener.logText);
             level.setProgress(Listener.peak);
             ui.postDelayed(this,150);
@@ -67,7 +72,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.4.3",18);
+        label("BOATY    /    MARINE TEST     0.5.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -89,17 +94,30 @@ public class Main extends Activity {
         LinearLayout vocab=new LinearLayout(this);
         panel.addView(vocab);
         button(vocab,"Reload vocabulary",()->{
-            stopService(new Intent(this,Listener.class));
+            if(!Listener.status.equals("Stopped")) {Listener.manual=true;Listener.note("Refresh requested");return;}
             String host=url.getText().toString().trim();
             Listener.note("Fetching vocabulary…");
             pairing.execute(()->Listener.note(new SignalK(prefs).reloadVocabulary(host)));
         });
+        CheckBox auto=new CheckBox(this);
         button(vocab,"Use built-in",()->{
+            auto.setChecked(false); Listener.manual=false;
             stopService(new Intent(this,Listener.class));
             pairing.execute(()->{
                 prefs.edit().remove("grammar").remove("grammarHost").remove("grammarId").apply();
                 Listener.note("Built-in vocabulary • tap Listen");
             });
+        });
+        auto.setText("Auto refresh while listening • minutes below");
+        auto.setChecked(prefs.getBoolean("auto",true));
+        auto.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("auto",on).apply();if(on)Listener.manual=true;});
+        panel.addView(auto);
+        EditText minutes=field("Refresh minutes (1–60)",String.valueOf(prefs.getInt("minutes",5)));
+        minutes.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        minutes.setOnFocusChangeListener((v,focus)->{
+            if(!focus)try{int m=Math.max(1,Math.min(60,Integer.parseInt(minutes.getText().toString())));
+                prefs.edit().putInt("minutes",m).apply();minutes.setText(""+m);
+            }catch(Exception e){minutes.setText("5");}
         });
         record=new CheckBox(this);
         record.setText("Save WAV + results locally (100 clips max)");
@@ -134,6 +152,17 @@ public class Main extends Activity {
             .setMessage("Delete all locally recorded samples?")
             .setPositiveButton("Delete",(d,w)->{stopService(new Intent(this,Listener.class)); Samples.clear(this);})
             .setNegativeButton("Cancel",null).show());
+        label("Guided test • saves WAV locally • offline • wait for Speak now",15);
+        prompt=label("",20);showStep();
+        LinearLayout guideRow=new LinearLayout(this);panel.addView(guideRow);
+        button(guideRow,"Previous",()->{step=Math.max(0,step-1);showStep();});
+        button(guideRow,"Record 6s",()->{
+            if(step>=Guide.items.length)return;
+            if(checkSelfPermission(RECORD_AUDIO)!=0){ requestPermissions(new String[]{RECORD_AUDIO},1);return; }
+            stopService(new Intent(this,Listener.class));
+            startForegroundService(new Intent(this,Listener.class).putExtra("guide",step));
+        });
+        button(guideRow,"Skip",()->{step=Math.min(Guide.items.length,step+1);showStep();});
         history = label("",19);
         if (checkSelfPermission(RECORD_AUDIO)!=0) requestPermissions(new String[]{RECORD_AUDIO},1);
     }

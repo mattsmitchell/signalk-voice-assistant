@@ -22,7 +22,7 @@ jobs:
           gradle testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Boaty-Marine-0.4.3-arm64
+          name: Boaty-Marine-0.5.0-arm64
           path: build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
