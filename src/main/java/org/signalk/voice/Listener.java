@@ -95,7 +95,23 @@ public class Listener extends Service {
     }
     static class Pair implements AutoCloseable {
         final Recognizer wake,marine;
-        final String revision,choices;
+        final String revision,choices,unsupported;
+        static String missing(Model model,org.json.JSONArray items) {
+            try {
+                Object obj=model;
+                if(!(obj instanceof com.sun.jna.PointerType))return "";
+                com.sun.jna.Function lookup=com.sun.jna.NativeLibrary.getInstance("vosk").getFunction("vosk_model_find_word");
+                java.util.TreeSet<String> words=new java.util.TreeSet<>();
+                for(int i=0;i<items.length();i++)
+                    for(String word:items.optString(i).split(" "))if(word.matches("[a-z']{1,32}"))words.add(word);
+                org.json.JSONArray absent=new org.json.JSONArray();
+                for(String word:words)if(lookup.invokeInt(new Object[]{((com.sun.jna.PointerType)obj).getPointer(),word})<0){
+                    absent.put(word);
+                    if(absent.length()>=100)break;
+                }
+                return absent.toString();
+            }catch(Exception|LinkageError unavailable){return "";}
+        }
         Pair(Model model,SharedPreferences prefs,boolean useSaved) throws Exception {
             java.util.Map<String,?> snapshot=prefs.getAll();
             boolean cached=useSaved && snapshot.containsKey("paired") && snapshot.get("paired").equals(snapshot.get("grammarHost")) && snapshot.containsKey("grammar");
@@ -107,6 +123,7 @@ public class Listener extends Service {
             choices=String.join(",",names);
             org.json.JSONArray items=cached?new org.json.JSONArray((String)snapshot.get("grammar")):new org.json.JSONArray(Marine.phrases(true));
             int size=items.length();
+            unsupported=missing(model,items);
             names.add("[unk]");
             if(cached)for(String name:names)items.put(name);
             wake=new Recognizer(model,16000f,new org.json.JSONArray(names).toString());
@@ -224,9 +241,12 @@ public class Listener extends Service {
                             if(sending) note("Skipped • uncertain or busy");
                             else {
                                 String issued=java.time.Instant.now().toString();
+                                final short[] wav=getSharedPreferences("voice",0).getBoolean("upload",false)?clip:null;
+                                final long decode=results.getJSONObject(0).getLong("decodeMs");
+                                final String revision=loaded, missing=pair.unsupported;
                                 sending=true;
                                 network.execute(()->{
-                                    try { if(running) note(new SignalK(getSharedPreferences("voice",0)).run(endpoint,cmd,issued)); }
+                                    try { if(running) note(new SignalK(getSharedPreferences("voice",0)).run(endpoint,cmd,issued,wav,decode,revision,missing)); }
                                     finally { sending=false; }
                                 });
                             }
@@ -245,4 +265,3 @@ public class Listener extends Service {
         } finally { if(mic!=null) mic.release(); }
     }
 }
-

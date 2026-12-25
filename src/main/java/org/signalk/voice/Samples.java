@@ -9,6 +9,17 @@ import java.util.UUID;
 import java.util.zip.*;
 
 final class Samples {
+    static void writeWav(OutputStream out,short[] pcm) throws IOException {
+        int count=pcm.length;
+                ByteBuffer h=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+                h.put("RIFF".getBytes("US-ASCII")).putInt(36+count*2).put("WAVEfmt ".getBytes("US-ASCII"));
+                h.putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000);
+                h.putShort((short)2).putShort((short)16).put("data".getBytes("US-ASCII")).putInt(count*2);
+                out.write(h.array());
+                ByteBuffer b=ByteBuffer.allocate(count*2).order(ByteOrder.LITTLE_ENDIAN);
+                for(int i=0;i<count;i++) b.putShort(pcm[i]);
+                out.write(b.array());
+    }
     static File dir(Context c) { return new File(c.getFilesDir(),"samples"); }
     static synchronized void save(Context c, short[] pcm, JSONArray results, long wallMs, long elapsedMs,String expected,String revision) throws Exception {
         int count=pcm.length;
@@ -20,16 +31,9 @@ final class Samples {
         File wav=new File(d,id+".wav"), json=new File(d,id+".json");
         try {
             try(OutputStream out=new FileOutputStream(wav)) {
-                ByteBuffer h=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
-                h.put("RIFF".getBytes("US-ASCII")).putInt(36+count*2).put("WAVEfmt ".getBytes("US-ASCII"));
-                h.putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000);
-                h.putShort((short)2).putShort((short)16).put("data".getBytes("US-ASCII")).putInt(count*2);
-                out.write(h.array());
-                ByteBuffer b=ByteBuffer.allocate(count*2).order(ByteOrder.LITTLE_ENDIAN);
-                for(int i=0;i<count;i++) b.putShort(pcm[i]);
-                out.write(b.array());
+                writeWav(out,pcm);
             }
-            JSONObject obj=new JSONObject().put("id",id).put("version","0.5.0").put("results",results)
+            JSONObject obj=new JSONObject().put("id",id).put("version","0.6.0").put("results",results)
                 .put("capturedAt",java.time.Instant.ofEpochMilli(wallMs).toString())
                 .put("sampleRate",16000).put("channels",1).put("format","pcm_s16le")
                 .put("audioMs",count/16.0)
@@ -60,4 +64,3 @@ final class Samples {
         if(files!=null) for(File f:files) f.delete();
     }
 }
-

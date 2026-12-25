@@ -72,7 +72,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.5.0",18);
+        label("BOATY    /    MARINE TEST     0.6.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
@@ -80,6 +80,14 @@ public class Main extends Activity {
         live.setText("Live Marine commands • can operate equipment");
         live.setOnCheckedChangeListener((v,c)->stopService(new Intent(this,Listener.class)));
         panel.addView(live);
+        CheckBox upload=new CheckBox(this);
+        upload.setText("Send live command WAV to Signal K • may be forwarded to Groq • HTTP is unencrypted");
+        upload.setChecked(prefs.getBoolean("upload",false));
+        upload.setOnCheckedChangeListener((v,c)->{
+            stopService(new Intent(this,Listener.class));
+            prefs.edit().putBoolean("upload",c).apply();
+        });
+        panel.addView(upload);
         label("Signal K server  •  HTTP sends tokens unencrypted. Trusted LAN only.",15);
         url = field("https://…",prefs.getString("server","http://10.10.10.124"));
         LinearLayout controls=new LinearLayout(this);
@@ -178,4 +186,3 @@ public class Main extends Activity {
     protected void onResume() { super.onResume(); ui.post(refresh); }
     protected void onPause() { ui.removeCallbacks(refresh); super.onPause(); }
 }
-

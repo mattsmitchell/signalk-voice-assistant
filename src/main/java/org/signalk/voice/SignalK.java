@@ -56,16 +56,33 @@ final class SignalK {
     }
 
     static JSONObject call(String url,String method,JSONObject body,String auth) throws Exception {
+        return call(url,method,body,auth,null);
+    }
+    static JSONObject call(String url,String method,JSONObject body,String auth,short[] pcm) throws Exception {
         HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection(Proxy.NO_PROXY);
         try {
             h.setConnectTimeout(5000);
-            h.setReadTimeout(7000);
+            h.setReadTimeout(pcm==null?7000:120000);
             h.setUseCaches(false);
             h.setInstanceFollowRedirects(false);
             h.setRequestMethod(method);
             h.setRequestProperty("Accept","application/json");
             if(auth!=null) h.setRequestProperty("Authorization","Bearer "+auth);
-            if(body!=null) {
+            if(pcm!=null) {
+                String boundary="boaty-"+UUID.randomUUID();
+                String part="--"+boundary+"\r\nContent-Disposition: form-data; name=";
+                byte[] head=(part+"\"command\"\r\n\r\n"+body.toString()+"\r\n"+part+
+                    "\"audio\"; filename=\"command.wav\"\r\nContent-Type: audio/wav\r\n\r\n").getBytes("UTF-8");
+                byte[] tail=("\r\n--"+boundary+"--\r\n").getBytes("US-ASCII");
+                h.setDoOutput(true);
+                h.setFixedLengthStreamingMode(head.length+44+pcm.length*2+tail.length);
+                h.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
+                try(OutputStream out=h.getOutputStream()){
+                    out.write(head);
+                    Samples.writeWav(out,pcm);
+                    out.write(tail);
+                }
+            } else if(body!=null) {
                 byte[] bytes=body.toString().getBytes("UTF-8");
                 h.setDoOutput(true);
                 h.setFixedLengthStreamingMode(bytes.length);
@@ -132,9 +149,12 @@ final class SignalK {
     }
 
     String run(String host,String command,String issued) {
+        return run(host,command,issued,null,0,"","");
+    }
+    String run(String host,String command,String issued,short[] pcm,long decode,String revision,String missing) {
         try {
             if(command==null) {
-                prefs.edit().remove("grammarHost").remove("grammar").remove("grammarId").remove("voiceDevice").remove("secret").remove("pending").remove("paired").commit();
+                prefs.edit().remove("upload").remove("grammarHost").remove("grammar").remove("grammarId").remove("voiceDevice").remove("secret").remove("pending").remove("paired").commit();
                 return "Forgot local access. Revoke old device in Signal K.";
             }
             host=origin(host);
@@ -172,7 +192,14 @@ final class SignalK {
             JSONObject value=new JSONObject().put("id",UUID.randomUUID().toString())
                 .put("text",command.contains("[unk]")?"boaty recognition failure":command).put("deviceId",device).put("issuedAt",issued);
             String auth=token(host);
-            JSONObject result=call(host+PATH,"PUT",new JSONObject().put("value",value),auth);
+            JSONObject result;
+            if(pcm==null)result=call(host+PATH,"PUT",new JSONObject().put("value",value),auth);
+            else {
+                if(!prefs.getBoolean("upload",false))return "Audio disabled";
+                value.put("text",command).put("decodeMs",decode).put("revision",revision);
+                if(!missing.isEmpty())value.put("unsupported",new org.json.JSONArray(missing));
+                result=call(host+"/plugins/signalk-voice-commands/audio","POST",value,auth,pcm);
+            }
             String request=result.optString("requestId","");
             for(int i=0;i<170 && "PENDING".equals(result.optString("state"));i++){
                 if(!request.matches("[a-zA-Z0-9-]+")) break;
@@ -184,4 +211,3 @@ final class SignalK {
         } catch(Exception e) { return "Signal K • "+e.getClass().getSimpleName(); }
     }
 }
-
