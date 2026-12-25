@@ -22,7 +22,6 @@ jobs:
           gradle testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Boaty-Marine-0.5.0-arm64
+          name: Boaty-Audio-Trial-0.6.0-arm64
           path: build/outputs/apk/debug/*.apk
           if-no-files-found: error
-

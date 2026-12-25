@@ -72,7 +72,7 @@ public class Main extends Activity {
         panel.setBackgroundColor(Color.rgb(8,25,42));
         scroll.setFillViewport(true); scroll.addView(panel);
         setContentView(scroll);
-        label("BOATY    /    MARINE TEST     0.6.0",18);
+        label("BOATY    /    AUDIO TRIAL     0.6.0",18);
         state = label("",25);
         level = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         panel.addView(level);
